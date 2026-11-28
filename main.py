@@ -174,16 +174,31 @@ def save_sent_news(sent_links):
 def looks_english(text):
     if not text:
         return False
-    t = " " + text.lower() + " "
+    t = " " + re.sub(r'[^\w\sąćęłńóśźżĄĆĘŁŃÓŚŹŻ]', ' ', text.lower()) + " "
     en_markers = [
         " the ", " with ", " from ", " after ", " before ", " against ",
         " manager ", " coach ", " striker ", " midfielder ", " defender ",
         " injury ", " transfer ", " confirms ", " reveals ", " says ",
         " win ", " defeat ", " draw ", " match ", " season ", " squad ",
-        " could ", " would ", " should ", " will ", " have ", " has "
+        " could ", " would ", " should ", " will ", " have ", " has ",
+        " in ", " on ", " at ", " for ", " to ", " by ", " of ", " as ",
+        " crisis ", " game ", " games ", " lose ", " loses ", " lost ",
+        " first ", " league ", " goals ", " goal ", " boss ", " star ",
+        " update ", " latest ", " news ", " beat ", " beats ", " ahead "
     ]
-    hits = sum(1 for m in en_markers if m in t)
-    return hits >= 2
+    pl_markers = [
+        " w ", " z ", " na ", " do ", " po ", " dla ", " przez ", " oraz ",
+        " się ", " nie ", " jest ", " są ", " był ", " była ", " będzie ",
+        " mecz ", " meczu ", " bramki ", " trener ", " piłkarz ", " klub ",
+        " ligi ", " sezon ", " zwycięstwo ", " porażka ", " remis "
+    ]
+    en_hits = sum(1 for m in en_markers if m in t)
+    pl_hits = sum(1 for m in pl_markers if m in t)
+    has_pl_chars = bool(re.search(r'[ąćęłńóśźż]', t))
+
+    if has_pl_chars or pl_hits >= 2:
+        return False
+    return en_hits >= 1
 
 def translate_chunk_to_pl(text):
     if not text or not text.strip():
@@ -238,14 +253,15 @@ def extract_english_entities(orig_title):
         "Could", "Should", "May", "Might", "Must", "Can", "Report", "Official", "Confirmed", "Breaking",
         "Update", "News", "Transfer", "Deal", "Boss", "Coach", "Manager", "Star", "Striker", "Defender",
         "Midfielder", "Goalkeeper", "Keeper", "Captain", "Premier", "League", "Serie", "Liga", "Champions",
-        "Europa", "Conference", "Cup", "World", "Euro", "Watch", "Video", "Live", "Exclusive"
+        "Europa", "Conference", "Cup", "World", "Euro", "Watch", "Video", "Live", "Exclusive",
+        "Man", "Utd", "United", "City", "Real", "Madrid", "Club", "Hotspur", "Villa", "Ham", "Palace"
     }
-    phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){0,2}\b', orig_title)
+    phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){1,2}\b', orig_title)
     results = []
     for p in phrases:
         words = p.split()
         filtered = [w for w in words if w not in stop_words and len(w) > 2]
-        if filtered:
+        if len(filtered) >= 2:
             candidate = " ".join(filtered)
             if candidate not in results:
                 results.append(candidate)
@@ -349,7 +365,9 @@ def clean_html(raw_html):
     if not raw_html:
         return ""
     text = re.sub(r'<[^<]+?>', '', raw_html)
-    return html.unescape(text).strip()
+    text = html.unescape(text)
+    text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
+    return text.strip()
 
 def is_valid_photo_url(url):
     if not url:
@@ -442,7 +460,7 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     """
     Hierarchia doboru 100% legalnych zdjęć CC pod Google AdSense:
     1. Konkretny piłkarz / trener (z weryfikacją kontekstu piłkarskiego na Wikipedii)
-    2. Nazwiska wyciągnięte bezpośrednio z tytułu artykułu
+    2. Pełne imiona i nazwiska wyciągnięte z tytułu artykułu
     3. Prawdziwy stadion konkretnego klubu z mapy CLUB_STADIUM_MAP
     4. Ogólny temat / klub podany przez Gemini
     5. Ostatecznie fallback CC0 (Unsplash)
@@ -661,13 +679,17 @@ def fetch_source_facts(url, fallback_summary):
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
 
-        page_html = re.sub(r'<(script|style|nav|header|footer)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
+        page_html = re.sub(r'<(script|style|nav|header|footer|button|aside)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
         raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
 
+        bad_ui_phrases = (
+            "football f1", "cookie", "shareclose", "copy link",
+            "share page", "read more", "sign up", "subscribe", "watch live"
+        )
         paragraphs = []
         for p in raw_paragraphs:
             text = clean_html(p)
-            if len(text) >= 90 and "football f1" not in text.lower() and "cookie" not in text.lower():
+            if len(text) >= 90 and not any(bad in text.lower() for bad in bad_ui_phrases):
                 if text not in paragraphs:
                     paragraphs.append(text)
             if len(paragraphs) >= 10:
@@ -744,7 +766,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                             people_list = [people_list] if people_list else []
                         topic_name = parsed.get("topic", "")
 
-                        if pl_title and pl_summary and not looks_english(pl_title):
+                        if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
                             html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
                             print(f"SUKCES Gemini ({model_name}): {pl_title}")
                             return pl_title, pl_summary, html_body, people_list, topic_name
@@ -905,7 +927,7 @@ def check_news():
                             orig_title, source_context, source, models_list
                         )
 
-                        if looks_english(pl_title):
+                        if looks_english(pl_title) or looks_english(pl_summary):
                             print(f"Pominięto nieprzetłumaczony wpis: {pl_title}")
                             continue
 
