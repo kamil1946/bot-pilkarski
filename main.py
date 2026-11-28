@@ -15,34 +15,36 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-PROTO = "https" + "://"
+SCHEME = "https"
+SEP = "://"
+BASE_PREFIX = SCHEME + SEP
+
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "").strip()
 HISTORY_FILE = "sent_news.txt"
 
 GITHUB_REPO = "kamil1946/strona-bot-pilkarski"
 GITHUB_FILE_PATH = "news.json"
-SITE_URL = "[https://pitchzone.pl](https://pitchzone.pl)"
+SITE_URL = BASE_PREFIX + "pitchzone.pl"
 LOGO_PATH = "logo-bramkarz.png"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 RSS_SOURCES = [
-    ("Weszło", PROTO + "[weszlo.com/feed/](https://weszlo.com/feed/)", "EKS", 2),
-    ("Football Italia", PROTO + "football-italia.net/feed/", "SA", 3),
-    ("Bulinews", PROTO + "[bulinews.com/rss.xml](https://bulinews.com/rss.xml)", "BL", 3),
-    ("Football España", PROTO + "www.football-espana.net/feed", "LL", 3),
-    ("BBC Sport", PROTO + "feeds.bbci.co.uk/sport/football/rss.xml", "PL", 2),
-    ("Sky Sports", PROTO + "[www.skysports.com/rss/11095](https://www.skysports.com/rss/11095)", "PL", 2),
+    ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
+    ("Football Italia", BASE_PREFIX + "football-italia.net/feed/", "SA", 3),
+    ("Bulinews", BASE_PREFIX + "bulinews.com/rss.xml", "BL", 3),
+    ("Football España", BASE_PREFIX + "www.football-espana.net/feed", "LL", 3),
+    ("BBC Sport", BASE_PREFIX + "feeds.bbci.co.uk/sport/football/rss.xml", "PL", 2),
+    ("Sky Sports", BASE_PREFIX + "www.skysports.com/rss/11095", "PL", 2),
 ]
 
 FALLBACK_IMAGES = [
-    PROTO + "[images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80)",
-    PROTO + "[images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80)",
-    PROTO + "[images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80)",
-    PROTO + "[images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80)",
+    BASE_PREFIX + "images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80",
+    BASE_PREFIX + "images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80",
+    BASE_PREFIX + "images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80",
+    BASE_PREFIX + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
 ]
 
-# Polacy w ligach zagranicznych (odmiany podstawowe i rdzenie nazwisk)
 POLISH_PLAYERS_ABROAD = [
     "lewandowsk", "szczęsn", "szczesn", "zielińsk", "zielinsk", "zalewsk",
     "kiwior", "matty cash", "bednarek", "bułka", "bulka", "skorupsk",
@@ -54,9 +56,7 @@ POLISH_PLAYERS_ABROAD = [
     "oyedele", "marczuk", "skarżyńsk", "szymkowiak"
 ]
 
-# Mapa klubów -> dokładne nazwy stadionów/obiektów na Wikipedii
 CLUB_STADIUM_MAP = {
-    # Premier League
     "arsenal": "Emirates Stadium",
     "liverpool": "Anfield",
     "manchester city": "City of Manchester Stadium",
@@ -78,7 +78,6 @@ CLUB_STADIUM_MAP = {
     "wolverhampton": "Molineux Stadium",
     "bournemouth": "Dean Court",
     "leicester": "King Power Stadium",
-    # La Liga
     "real madrid": "Santiago Bernabéu Stadium",
     "real madryt": "Santiago Bernabéu Stadium",
     "barcelona": "Camp Nou",
@@ -95,7 +94,6 @@ CLUB_STADIUM_MAP = {
     "valencia": "Mestalla Stadium",
     "girona": "Estadi Montilivi",
     "celta": "Balaídos",
-    # Serie A
     "juventus": "Juventus Stadium",
     "inter": "San Siro",
     "ac milan": "San Siro",
@@ -108,7 +106,6 @@ CLUB_STADIUM_MAP = {
     "bologna": "Stadio Renato Dall'Ara",
     "torino": "Stadio Olimpico Grande Torino",
     "como": "Stadio Giuseppe Sinigaglia",
-    # Bundesliga
     "bayern": "Allianz Arena",
     "borussia dortmund": "Westfalenstadion",
     "dortmund": "Westfalenstadion",
@@ -123,7 +120,6 @@ CLUB_STADIUM_MAP = {
     "werder": "Weserstadion",
     "freiburg": "Europa-Park Stadion",
     "borussia mönchengladbach": "Borussia-Park",
-    # Ekstraklasa & Polska
     "legia": "Polish Army Stadium",
     "lech": "Poznań Stadium",
     "raków": "Miejski Stadion Piłkarski Raków",
@@ -141,7 +137,6 @@ CLUB_STADIUM_MAP = {
     "wisla": "Henryk Reyman Stadium",
     "reprezentacja polski": "Stadion Narodowy, Warsaw",
     "poland": "Stadion Narodowy, Warsaw",
-    # Inne top kluby europejskie
     "psg": "Parc des Princes",
     "paris saint-germain": "Parc des Princes",
     "benfica": "Estádio da Luz",
@@ -165,7 +160,6 @@ CATEGORY_META = {
     "OTHER": ("Inne Ligi", "bg-emerald-600", (5, 150, 105)),
 }
 
-# ================= DEDUPLIKACJA TEMATÓW MIĘDZY ŹRÓDŁAMI =================
 DEDUP_STOPWORDS = {
     "oficjalnie", "pilne", "sensacja", "hit", "wielki", "nowy", "nowa", "nowe",
     "trener", "pilkarz", "zawodnik", "klub", "klubu", "meczu", "mecz", "ligi",
@@ -177,6 +171,14 @@ DEDUP_STOPWORDS = {
     "confirmed", "boss", "manager", "coach", "striker", "defender", "midfielder",
     "player", "star", "club", "team", "game", "match", "season", "league"
 }
+
+def sanitize_url(raw_url):
+    u = (raw_url or "").strip()
+    if "[" in u and "](" in u:
+        m = re.search(r'\((https?://[^)]+)\)', u)
+        if m:
+            return m.group(1).strip()
+    return u.replace("[", "").replace("]", "")
 
 def normalize_title_tokens(title):
     s = (title or "").lower().replace("ł", "l")
@@ -227,7 +229,7 @@ def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
 def fetch_existing_titles_from_github():
     if not GH_TOKEN:
         return []
-    api_url = PROTO + f"[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = f"{BASE_PREFIX}api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -302,7 +304,7 @@ def translate_chunk_to_pl(text):
             "dt": "t",
             "q": text.strip()[:900]
         })
-        url = f"{PROTO}[translate.googleapis.com/translate_a/single](https://translate.googleapis.com/translate_a/single)?{params}"
+        url = f"{BASE_PREFIX}translate.googleapis.com/translate_a/single?{params}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode("utf-8"))
@@ -496,8 +498,8 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         "pithumbsize": "1000",
         "pilicense": "free"
     })
-    url = f"{PROTO}{lang}.wikipedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl)"}
+    url = f"{BASE_PREFIX}{lang}.wikipedia.org/w/api.php?{params}"
+    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as res:
@@ -536,8 +538,8 @@ def fetch_wikimedia_commons_image(query_term):
         "iiprop": "url|extmetadata",
         "iiurlwidth": "1000"
     })
-    url = f"{PROTO}commons.wikimedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl)"}
+    url = f"{BASE_PREFIX}commons.wikimedia.org/w/api.php?{params}"
+    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as res:
@@ -610,7 +612,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR KART GRAFICZNYCH SOCIAL MEDIA (1080x1350) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -644,10 +645,11 @@ def load_white_logo(target_height=48):
     return None
 
 def download_image_rgba(url):
+    clean_u = sanitize_url(url)
     headers = {
-        "User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl) Python-urllib"
+        "User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl) Python-urllib"
     }
-    req = urllib.request.Request(url, headers=headers)
+    req = urllib.request.Request(clean_u, headers=headers)
     with urllib.request.urlopen(req, timeout=12) as res:
         return Image.open(io.BytesIO(res.read())).convert("RGBA")
 
@@ -704,16 +706,13 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         bg = bg.crop((left, 0, left + W, min(new_h, int(H * 0.74))))
         canvas.paste(bg, (0, 0))
 
-    # Warstwa gradientów + fioletowej poświaty (glow)
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw_ov = ImageDraw.Draw(overlay)
 
-    # Górny cień pod logo
     for y in range(230):
         alpha = int(225 * (1 - y / 230))
         draw_ov.line([(0, y), (W, y)], fill=(5, 5, 9, alpha))
 
-    # Dolne przejście w głęboki ciemny fiolet/czerń
     grad_start = 410
     grad_end = 940
     for y in range(grad_start, H):
@@ -726,7 +725,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
 
     canvas = Image.alpha_composite(canvas, overlay)
 
-    # Subtelna fioletowa poświata w lewym dolnym narożniku
     glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw_glow = ImageDraw.Draw(glow_layer)
     draw_glow.ellipse([(-180, 680), (540, 1280)], fill=(126, 34, 206, 48))
@@ -735,7 +733,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
 
     draw = ImageDraw.Draw(canvas)
 
-    # Górny pasek: logo PITCH ZONE po lewej + źródło w pigułce po prawej
     text_start_x = 64
     logo_img = load_white_logo(target_height=48)
     if logo_img:
@@ -749,7 +746,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     draw.text((text_start_x + pitch_w + 12, 50), "ZONE", font=font_brand, fill=(168, 85, 247, 255))
     draw.text((text_start_x, 96), "SERWIS PIŁKARSKI", font=font_sub, fill=(185, 185, 205, 255))
 
-    # Pigułka źródła w prawym górnym rogu
     src_pill_text = f"ŹRÓDŁO: {source_name.upper()}"
     font_src_pill = load_font_safe(16, bold=True)
     sp_box = draw.textbbox((0, 0), src_pill_text, font=font_src_pill)
@@ -763,7 +759,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     )
     draw.text((W - 64 - sp_w + 16, 68), src_pill_text, font=font_src_pill, fill=(230, 230, 245, 255))
 
-    # Odznaka kategorii
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = badge_text.upper()
     font_badge = load_font_safe(22, bold=True)
@@ -773,7 +768,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     draw.rounded_rectangle([(64, badge_y), (64 + b_w, badge_y + 46)], radius=23, fill=(*badge_rgb, 255))
     draw.text((86, badge_y + 10), badge_label, font=font_badge, fill=(255, 255, 255, 255))
 
-    # Nagłówek z wyróżnieniem kluczowych nazwisk i klubów
     font_title = load_font_safe(50, bold=True)
     wrapped_title = textwrap.wrap(title, width=29)[:4]
     curr_y = badge_y + 66
@@ -781,7 +775,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         draw_highlighted_title_line(draw, 64, curr_y, line, font_title)
         curr_y += 62
 
-    # Zajawka pod tytułem
     curr_y += 14
     font_summary = load_font_safe(25, bold=False)
     max_summary_y = H - 150
@@ -808,14 +801,12 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         draw.text((64, curr_y), line, font=font_summary, fill=(200, 200, 215, 255))
         curr_y += 35
 
-    # Dolna sekcja z wyraźnym CTA i notą licencyjną
     draw.line([(64, H - 122), (W - 64, H - 122)], fill=(50, 50, 68, 255), width=2)
     draw.rectangle([(64, H - 96), (71, H - 46)], fill=(168, 85, 247, 255))
     draw.text((86, H - 97), "PEŁNY ARTYKUŁ NA PITCHZONE.PL", font=load_font_safe(20, bold=True), fill=(245, 245, 255, 255))
     credit_label = actual_credit[:52]
     draw.text((86, H - 66), f"Foto: {credit_label} | Opracowanie (art. 25 pr. aut.)", font=load_font_safe(15, bold=False), fill=(145, 145, 165, 255))
 
-    # Pigułka CTA w prawym dolnym rogu
     cta_text = "CZYTAJ WIĘCEJ  →"
     font_cta = load_font_safe(17, bold=True)
     cta_box = draw.textbbox((0, 0), cta_text, font=font_cta)
@@ -827,7 +818,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     )
     draw.text((W - 64 - cta_w + 16, H - 82), cta_text, font=font_cta, fill=(255, 255, 255, 255))
 
-    # Subtelna ramka zewnętrzna całej karty
     draw.rectangle([(0, 0), (W - 1, H - 1)], outline=(168, 85, 247, 75), width=3)
 
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
@@ -835,7 +825,8 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
 
 def fetch_source_facts(url, fallback_summary):
     try:
-        req = urllib.request.Request(url, headers={
+        clean_u = sanitize_url(url)
+        req = urllib.request.Request(clean_u, headers={
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         })
         with urllib.request.urlopen(req, timeout=12) as res:
@@ -869,7 +860,7 @@ def get_available_flash_models():
         print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
     try:
-        list_url = PROTO + f"[generativelanguage.googleapis.com/v1beta/models?key=](https://generativelanguage.googleapis.com/v1beta/models?key=){GEMINI_API_KEY}"
+        list_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
         req = urllib.request.Request(list_url)
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode('utf-8'))
@@ -920,7 +911,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
         }).encode('utf-8')
 
         for model_name in models_list:
-            api_url = PROTO + f"[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent?key={GEMINI_API_KEY}"
+            api_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
             for attempt in range(2):
                 try:
                     req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
@@ -970,6 +961,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
 def send_to_discord_with_card(title, summary, portal_link, source, card_path, social_post=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
+        print("BŁĄD DISCORD: Brak poprawnego adresu DISCORD_WEBHOOK w Secrets!")
         return
 
     ready_social = (social_post or "").strip()
@@ -985,12 +977,15 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path, so
         f"```\n{ready_social}\n\n🔗 {portal_link}\n```"
     )
 
+    if len(content_text) > 1950:
+        content_text = content_text[:1940] + "\n```"
+
     if card_path and os.path.exists(card_path):
         boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
         with open(card_path, "rb") as f:
             img_bytes = f.read()
 
-        payload_json = json.dumps({"content": content_text[:1950]})
+        payload_json = json.dumps({"content": content_text})
         body = (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="payload_json"\r\n'
@@ -1010,20 +1005,28 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path, so
             }
         )
         try:
-            urllib.request.urlopen(req, timeout=15)
-            return
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                print(f"SUKCES Discord (z kartą): HTTP {resp.status}")
+                return
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode("utf-8", errors="ignore")
+            print(f"Błąd HTTP wysyłki grafiki na Discord ({he.code}): {err_body}")
         except Exception as e:
             print(f"Błąd wysyłki grafiki na Discord: {e}")
 
     req = urllib.request.Request(
         WEBHOOK_URL,
-        data=json.dumps({"content": content_text[:1950]}).encode('utf-8'),
-        headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'}
+        data=json.dumps({"content": content_text}).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'User-Agent': 'PitchZoneBot/1.0'}
     )
     try:
-        urllib.request.urlopen(req)
-    except Exception:
-        pass
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print(f"SUKCES Discord (tekst): HTTP {resp.status}")
+    except urllib.error.HTTPError as he:
+        err_body = he.read().decode("utf-8", errors="ignore")
+        print(f"Błąd HTTP wysyłki tekstu na Discord ({he.code}): {err_body}")
+    except Exception as e:
+        print(f"Błąd wysyłki tekstu na Discord: {e}")
 
 def balance_news_by_category(articles, max_per_category=25, max_total=150):
     counts = {}
@@ -1041,7 +1044,7 @@ def push_news_to_website(new_articles):
     if not GH_TOKEN or not new_articles:
         return
 
-    api_url = PROTO + f"[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = f"{BASE_PREFIX}[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -1080,7 +1083,8 @@ def check_news():
     website_batch = []
     models_list = get_available_flash_models()
 
-    for source, url, default_cat, limit_per_run in RSS_SOURCES:
+    for source, raw_url, default_cat, limit_per_run in RSS_SOURCES:
+        url = sanitize_url(raw_url)
         try:
             req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
             with urllib.request.urlopen(req, timeout=12) as response:
@@ -1096,7 +1100,7 @@ def check_news():
 
                 if title_elem is not None and link_elem is not None:
                     orig_title = clean_html(title_elem.text)
-                    link = link_elem.text.strip()
+                    link = sanitize_url(link_elem.text)
                     rss_summary = clean_html(desc_elem.text) if desc_elem is not None else ""
 
                     if link not in sent_links:
