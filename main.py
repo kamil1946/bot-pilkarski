@@ -12,6 +12,7 @@ import io
 import textwrap
 import unicodedata
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
 PROTO = "https" + "://"
@@ -818,7 +819,7 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path):
     except Exception:
         pass
 
-def balance_news_by_category(articles, max_per_category=8, max_total=45):
+def balance_news_by_category(articles, max_per_category=25, max_total=150):
     counts = {}
     balanced = []
     for art in articles:
@@ -849,7 +850,7 @@ def push_news_to_website(new_articles):
             existing_news = json.loads(base64.b64decode(file_data["content"]).decode('utf-8'))
 
         combined = new_articles + existing_news
-        updated_news = balance_news_by_category(combined, max_per_category=8, max_total=45)
+        updated_news = balance_news_by_category(combined, max_per_category=25, max_total=150)
 
         encoded_content = base64.b64encode(
             json.dumps(updated_news, ensure_ascii=False, indent=2).encode('utf-8')
@@ -928,7 +929,7 @@ def check_news():
 
                         sent_links.add(link)
                         new_sent_count += 1
-                        now_str = datetime.now().strftime("%d.%m • %H:%M")
+                        now_str = datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%d.%m • %H:%M")
 
                         website_batch.insert(0, {
                             "category": cat_code,
