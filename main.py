@@ -25,7 +25,6 @@ LOGO_PATH = "logo-bramkarz.png"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Dedykowane, działające źródła RSS z przypisaniem do lig (name, url, default_cat, limit_per_run)
 RSS_SOURCES = [
     ("Weszło", PROTO + "weszlo.com/feed/", "EKS", 2),
     ("Football Italia", PROTO + "football-italia.net/feed/", "SA", 3),
@@ -73,18 +72,31 @@ def save_sent_news(sent_links):
         for link in links_list:
             f.write(f"{link}\n")
 
-def fallback_translate_to_pl(text):
-    """Darmowy tłumacz awaryjny (bez dodatkowych bibliotek), gdy Gemini API jest niedostępne."""
+def looks_english(text):
+    """Sprawdza, czy tekst nadal jest po angielsku."""
+    if not text:
+        return False
+    t = " " + text.lower() + " "
+    en_markers = [
+        " the ", " with ", " from ", " after ", " before ", " against ",
+        " manager ", " coach ", " striker ", " midfielder ", " defender ",
+        " injury ", " transfer ", " confirms ", " reveals ", " says ",
+        " win ", " defeat ", " draw ", " match ", " season ", " squad ",
+        " could ", " would ", " should ", " will ", " have ", " has "
+    ]
+    hits = sum(1 for m in en_markers if m in t)
+    return hits >= 2
+
+def translate_chunk_to_pl(text):
     if not text or not text.strip():
         return ""
     try:
-        clean_text = text.strip()[:1800]
         params = urllib.parse.urlencode({
             "client": "gtx",
             "sl": "auto",
             "tl": "pl",
             "dt": "t",
-            "q": clean_text
+            "q": text.strip()[:900]
         })
         url = f"{PROTO}translate.googleapis.com/translate_a/single?{params}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -93,12 +105,61 @@ def fallback_translate_to_pl(text):
             translated = "".join(part[0] for part in data[0] if part and part[0])
             return translated.strip() or text
     except Exception as e:
-        print(f"Błąd tłumacza awaryjnego: {e}")
+        print(f"Błąd tłumaczenia fragmentu: {e}")
         return text
+
+def fallback_translate_to_pl(text):
+    """Tłumaczy tekst kawałek po kawałku, żeby nigdy nie przekroczyć limitu znaków."""
+    if not text or not text.strip():
+        return ""
+    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+    chunks = []
+    current = ""
+    for s in sentences:
+        if len(current) + len(s) + 1 <= 750:
+            current = (current + " " + s).strip()
+        else:
+            if current:
+                chunks.append(current)
+            current = s[:750]
+    if current:
+        chunks.append(current)
+
+    translated_parts = []
+    for ch in chunks:
+        translated_parts.append(translate_chunk_to_pl(ch))
+        time.sleep(0.3)
+    return " ".join(translated_parts).strip()
+
+def extract_english_entities(orig_title):
+    """Wyciąga nazwiska piłkarzy / nazwy klubów z angielskiego tytułu (np. 'Salah', 'Real Madrid')."""
+    if not orig_title:
+        return []
+    stop_words = {
+        "The", "A", "An", "In", "On", "At", "To", "For", "With", "From", "By", "Of", "And", "Or",
+        "After", "Before", "Against", "Over", "Under", "Into", "Why", "How", "What", "When", "Where",
+        "Who", "Is", "Are", "Was", "Were", "Be", "Been", "Has", "Have", "Had", "Will", "Would",
+        "Could", "Should", "May", "Might", "Must", "Can", "Report", "Official", "Confirmed", "Breaking",
+        "Update", "News", "Transfer", "Deal", "Boss", "Coach", "Manager", "Star", "Striker", "Defender",
+        "Midfielder", "Goalkeeper", "Keeper", "Captain", "Premier", "League", "Serie", "Liga", "Champions",
+        "Europa", "Conference", "Cup", "World", "Euro", "Watch", "Video", "Live", "Exclusive"
+    }
+    # Szuka par wielkich liter (np. "Erling Haaland", "Real Madrid") oraz pojedynczych nazwisk
+    phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){0,2}\b', orig_title)
+    results = []
+    for p in phrases:
+        words = p.split()
+        filtered = [w for w in words if w not in stop_words and len(w) > 2]
+        if filtered:
+            candidate = " ".join(filtered)
+            if candidate not in results:
+                results.append(candidate)
+    # Sortuj tak, żeby dwuczłonowe (np. imię + nazwisko / nazwa klubu) były pierwsze
+    results.sort(key=lambda x: (-len(x.split()), -len(x)))
+    return results[:5]
 
 def is_football_article(title, full_text=""):
     t = (title + " " + full_text[:400]).lower()
-
     spam_keywords = [
         "t.me/", "telegram", "join our channel", "lootmudra", "free earning",
         "promo code", "airdrop", "crypto", "casino", "kasyno", "giveaway",
@@ -193,9 +254,11 @@ def is_valid_photo_url(url):
     if not url:
         return False
     lower = url.lower()
+    if any(bad in lower for bad in ["flag", "logo", "crest", "kit_", "icon", "map", "diagram", "signature", ".svg"]):
+        return False
     return any(ext in lower for ext in [".jpg", ".jpeg", ".png"])
 
-def fetch_wikipedia_main_image(query_term):
+def fetch_wikipedia_main_image(query_term, lang="en"):
     if not query_term or len(query_term.strip()) < 3:
         return None, None
     params = urllib.parse.urlencode({
@@ -203,12 +266,12 @@ def fetch_wikipedia_main_image(query_term):
         "format": "json",
         "generator": "search",
         "gsrsearch": query_term.strip(),
-        "gsrlimit": "2",
-        "prop": "pageimages|imageinfo",
+        "gsrlimit": "4",
+        "prop": "pageimages",
         "pithumbsize": "1000",
         "pilicense": "free"
     })
-    url = f"{PROTO}en.wikipedia.org/w/api.php?{params}"
+    url = f"{PROTO}{lang}.wikipedia.org/w/api.php?{params}"
     headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
     try:
         req = urllib.request.Request(url, headers=headers)
@@ -219,7 +282,7 @@ def fetch_wikipedia_main_image(query_term):
             for page in sorted_pages:
                 thumb = page.get("thumbnail", {}).get("source")
                 page_image_name = page.get("pageimage", "")
-                if thumb and is_valid_photo_url(thumb) and "flag" not in page_image_name.lower() and "logo" not in page_image_name.lower():
+                if thumb and is_valid_photo_url(thumb) and is_valid_photo_url(page_image_name):
                     return thumb, "Wikimedia Commons (CC)"
     except Exception:
         pass
@@ -261,21 +324,44 @@ def fetch_wikimedia_commons_image(query_term):
         pass
     return None, None
 
-def get_legal_article_image(player_name, club_or_topic, index=0):
-    if player_name:
-        img, credit = fetch_wikipedia_main_image(player_name)
+def get_legal_article_image(player_name, club_or_topic, orig_title="", index=0):
+    search_candidates = []
+
+    if player_name and len(player_name.strip()) > 2:
+        search_candidates.append((player_name.strip(), True))
+        search_candidates.append((f"{player_name.strip()} footballer", True))
+
+    if club_or_topic and len(club_or_topic.strip()) > 2:
+        search_candidates.append((club_or_topic.strip(), False))
+
+    # Wyciągnij nazwiska i nazwy klubów z oryginalnego angielskiego tytułu jako dodatkowe zapytania
+    for entity in extract_english_entities(orig_title):
+        search_candidates.append((f"{entity} footballer", True))
+        search_candidates.append((entity, False))
+
+    seen = set()
+    for query, is_person in search_candidates:
+        q_key = query.lower()
+        if q_key in seen:
+            continue
+        seen.add(q_key)
+
+        img, credit = fetch_wikipedia_main_image(query, lang="en")
         if img:
+            print(f"Zdjęcie znalezione (EN Wiki) dla '{query}'")
             return img, credit
-        img, credit = fetch_wikimedia_commons_image(player_name)
+
+        if not is_person:
+            img, credit = fetch_wikipedia_main_image(query, lang="pl")
+            if img:
+                print(f"Zdjęcie znalezione (PL Wiki) dla '{query}'")
+                return img, credit
+
+        img, credit = fetch_wikimedia_commons_image(query)
         if img:
+            print(f"Zdjęcie znalezione (Commons) dla '{query}'")
             return img, credit
-    if club_or_topic:
-        img, credit = fetch_wikipedia_main_image(club_or_topic)
-        if img:
-            return img, credit
-        img, credit = fetch_wikimedia_commons_image(club_or_topic)
-        if img:
-            return img, credit
+
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
@@ -461,7 +547,7 @@ def fetch_source_facts(url, fallback_summary):
 def get_available_flash_models():
     fallback_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash"]
     if not GEMINI_API_KEY:
-        print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych! Używam tłumacza awaryjnego.")
+        print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
     try:
         list_url = PROTO + f"generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
@@ -485,16 +571,16 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     if GEMINI_API_KEY and models_list:
         prompt = (
             f"Jesteś redaktorem polskiego portalu piłkarskiego PITCH ZONE.\n"
-            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami (nie kopiuj dosłownie zdań z oryginału).\n\n"
+            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami.\n\n"
             f"Wymagania:\n"
-            f"1. Wyciągnij najważniejsze detale z tekstu: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co dokładnie powiedział trener).\n"
-            f"2. Całość (title, summary, paragraphs) MUSI być napisana wyłącznie w języku polskim.\n"
-            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON (bez znaczników markdown) z pięcioma polami:\n"
+            f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co powiedział trener).\n"
+            f"2. Całość (title, summary, paragraphs) MUSI być w 100% po polsku.\n"
+            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z pięcioma polami:\n"
             f'- "title": dynamiczny nagłówek po polsku (max 85 znaków)\n'
             f'- "summary": zajawka 1-2 zdania po polsku z głównym faktem (max 190 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
             f'- "player": pełne imię i nazwisko głównego piłkarza lub trenera w artykule po angielsku (np. "Harry Kane", "Mikel Arteta" lub "" jeśli brak osoby)\n'
-            f'- "topic": angielska nazwa głównego klubu, stadionu lub wydarzenia do wyszukania zdjęcia w Wikipedii (np. "Allianz Arena", "Arsenal F.C.", "Legia Warsaw")\n\n'
+            f'- "topic": angielska nazwa głównego klubu lub stadionu do wyszukania zdjęcia w Wikipedii (np. "Arsenal F.C.", "Real Madrid CF", "FC Barcelona")\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
             f"Treść artykułu źródłowego:\n{source_text[:3500]}"
         )
@@ -521,7 +607,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         player_name = parsed.get("player", "")
                         topic_name = parsed.get("topic", "")
 
-                        if pl_title and pl_summary:
+                        if pl_title and pl_summary and not looks_english(pl_title):
                             html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
                             print(f"SUKCES Gemini ({model_name}): {pl_title}")
                             return pl_title, pl_summary, html_body, player_name, topic_name
@@ -535,14 +621,22 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                     print(f"Błąd Gemini ({model_name}): {e}")
                     break
 
-    # AWARYJNE TŁUMACZENIE NA POLSKI (gwarantuje polski tekst nawet bez klucza/limitu Gemini)
+    # AWARYJNE TŁUMACZENIE NA POLSKI (z weryfikacją)
     print(f"Używam awaryjnego tłumaczenia PL dla: {orig_title}")
-    pl_title = fallback_translate_to_pl(orig_title)
-    pl_full = fallback_translate_to_pl(source_text[:1200])
-    sentences = re.split(r'(?<=[.!?])\s+', pl_full)
+    pl_title = translate_chunk_to_pl(orig_title)
+    if looks_english(pl_title):
+        time.sleep(1)
+        pl_title = translate_chunk_to_pl(orig_title)
+
+    pl_full = fallback_translate_to_pl(source_text[:1400])
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if s.strip()]
     pl_summary = " ".join(sentences[:2])[:210] if sentences else pl_full[:200]
-    html_body = "".join(f"<p>{s}</p>" for s in sentences[:5] if s.strip()) or f"<p>{pl_full}</p>"
-    return pl_title, pl_summary, html_body, "", orig_title
+    html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_full}</p>"
+
+    entities = extract_english_entities(orig_title)
+    guess_player = entities[0] if entities else ""
+    guess_topic = entities[1] if len(entities) > 1 else guess_player
+    return pl_title, pl_summary, html_body, guess_player, guess_topic
 
 def send_to_discord_with_card(title, summary, portal_link, source, card_path):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
@@ -669,14 +763,21 @@ def check_news():
                             continue
 
                         if new_sent_count > 0:
-                            time.sleep(4)
+                            time.sleep(3)
 
                         source_context = fetch_source_facts(link, rss_summary)
                         pl_title, pl_summary, pl_html_body, player_name, topic_name = summarize_in_polish_with_gemini(
                             orig_title, source_context, source, models_list
                         )
 
-                        legal_img_url, legal_img_credit = get_legal_article_image(player_name, topic_name, new_sent_count)
+                        # Twarda blokada: jeśli mimo wszystko tytuł nadal wygląda na angielski, pomiń wpis zamiast wrzucać po angielsku
+                        if looks_english(pl_title):
+                            print(f"Pominięto nieprzetłumaczony wpis: {pl_title}")
+                            continue
+
+                        legal_img_url, legal_img_credit = get_legal_article_image(
+                            player_name, topic_name, orig_title=orig_title, index=new_sent_count
+                        )
                         cat_code, badge_text, badge_color = detect_category(
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
