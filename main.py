@@ -41,6 +41,104 @@ FALLBACK_IMAGES = [
     PROTO + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
 ]
 
+# Mapa klubów -> dokładne nazwy stadionów/obiektów na Wikipedii (gwarantuje adekwatne, legalne zdjęcie CC)
+CLUB_STADIUM_MAP = {
+    # Premier League
+    "arsenal": "Emirates Stadium",
+    "liverpool": "Anfield",
+    "manchester city": "City of Manchester Stadium",
+    "man city": "City of Manchester Stadium",
+    "manchester united": "Old Trafford",
+    "man utd": "Old Trafford",
+    "chelsea": "Stamford Bridge",
+    "tottenham": "Tottenham Hotspur Stadium",
+    "newcastle": "St James' Park",
+    "aston villa": "Villa Park",
+    "west ham": "London Stadium",
+    "everton": "Goodison Park",
+    "brighton": "Falmer Stadium",
+    "fulham": "Craven Cottage",
+    "crystal palace": "Selhurst Park",
+    "brentford": "Brentford Community Stadium",
+    "nottingham": "City Ground",
+    "wolves": "Molineux Stadium",
+    "wolverhampton": "Molineux Stadium",
+    "bournemouth": "Dean Court",
+    "leicester": "King Power Stadium",
+    # La Liga
+    "real madrid": "Santiago Bernabéu Stadium",
+    "real madryt": "Santiago Bernabéu Stadium",
+    "barcelona": "Camp Nou",
+    "barca": "Camp Nou",
+    "atletico": "Metropolitano Stadium",
+    "atlético": "Metropolitano Stadium",
+    "sevilla": "Ramón Sánchez Pizjuán Stadium",
+    "real betis": "Estadio Benito Villamarín",
+    "betis": "Estadio Benito Villamarín",
+    "real sociedad": "Anoeta Stadium",
+    "athletic bilbao": "San Mamés Stadium (2013)",
+    "athletic club": "San Mamés Stadium (2013)",
+    "villarreal": "Estadio de la Cerámica",
+    "valencia": "Mestalla Stadium",
+    "girona": "Estadi Montilivi",
+    "celta": "Balaídos",
+    # Serie A
+    "juventus": "Juventus Stadium",
+    "inter": "San Siro",
+    "ac milan": "San Siro",
+    "milan": "San Siro",
+    "napoli": "Stadio Diego Armando Maradona",
+    "roma": "Stadio Olimpico",
+    "lazio": "Stadio Olimpico",
+    "atalanta": "Stadio Atleti Azzurri d'Italia",
+    "fiorentina": "Stadio Artemio Franchi",
+    "bologna": "Stadio Renato Dall'Ara",
+    "torino": "Stadio Olimpico Grande Torino",
+    "como": "Stadio Giuseppe Sinigaglia",
+    # Bundesliga
+    "bayern": "Allianz Arena",
+    "borussia dortmund": "Westfalenstadion",
+    "dortmund": "Westfalenstadion",
+    "leverkusen": "BayArena",
+    "bayer": "BayArena",
+    "leipzig": "Red Bull Arena (Leipzig)",
+    "lipsk": "Red Bull Arena (Leipzig)",
+    "eintracht": "Waldstadion (Frankfurt)",
+    "frankfurt": "Waldstadion (Frankfurt)",
+    "stuttgart": "MHPArena",
+    "wolfsburg": "Volkswagen Arena",
+    "werder": "Weserstadion",
+    "freiburg": "Europa-Park Stadion",
+    "borussia mönchengladbach": "Borussia-Park",
+    # Ekstraklasa & Polska
+    "legia": "Polish Army Stadium",
+    "lech": "Poznań Stadium",
+    "raków": "Miejski Stadion Piłkarski Raków",
+    "rakow": "Miejski Stadion Piłkarski Raków",
+    "jagiellonia": "Białystok City Stadium",
+    "pogoń": "Stadion Miejski im. Floriana Krygiera",
+    "pogon": "Stadion Miejski im. Floriana Krygiera",
+    "śląsk": "Wrocław Stadium",
+    "slask": "Wrocław Stadium",
+    "górnik": "Ernest Pohl Stadium",
+    "gornik": "Ernest Pohl Stadium",
+    "widzew": "Stadion Widzewa",
+    "cracovia": "Marshal Józef Piłsudski Stadium",
+    "wisła": "Henryk Reyman Stadium",
+    "wisla": "Henryk Reyman Stadium",
+    "reprezentacja polski": "Stadion Narodowy, Warsaw",
+    "poland": "Stadion Narodowy, Warsaw",
+    # Inne top kluby europejskie
+    "psg": "Parc des Princes",
+    "paris saint-germain": "Parc des Princes",
+    "benfica": "Estádio da Luz",
+    "sporting": "Estádio José Alvalade",
+    "porto": "Estádio do Dragão",
+    "ajax": "Johan Cruyff Arena",
+    "celtic": "Celtic Park",
+    "rangers": "Ibrox Stadium",
+}
+
 CATEGORY_META = {
     "EKS": ("Ekstraklasa", "bg-rose-600", (225, 29, 72)),
     "BL": ("Bundesliga", "bg-amber-600", (217, 119, 6)),
@@ -73,7 +171,6 @@ def save_sent_news(sent_links):
             f.write(f"{link}\n")
 
 def looks_english(text):
-    """Sprawdza, czy tekst nadal jest po angielsku."""
     if not text:
         return False
     t = " " + text.lower() + " "
@@ -109,7 +206,6 @@ def translate_chunk_to_pl(text):
         return text
 
 def fallback_translate_to_pl(text):
-    """Tłumaczy tekst kawałek po kawałku, żeby nigdy nie przekroczyć limitu znaków."""
     if not text or not text.strip():
         return ""
     sentences = re.split(r'(?<=[.!?])\s+', text.strip())
@@ -132,7 +228,6 @@ def fallback_translate_to_pl(text):
     return " ".join(translated_parts).strip()
 
 def extract_english_entities(orig_title):
-    """Wyciąga nazwiska piłkarzy / nazwy klubów z angielskiego tytułu (np. 'Salah', 'Real Madrid')."""
     if not orig_title:
         return []
     stop_words = {
@@ -144,7 +239,6 @@ def extract_english_entities(orig_title):
         "Midfielder", "Goalkeeper", "Keeper", "Captain", "Premier", "League", "Serie", "Liga", "Champions",
         "Europa", "Conference", "Cup", "World", "Euro", "Watch", "Video", "Live", "Exclusive"
     }
-    # Szuka par wielkich liter (np. "Erling Haaland", "Real Madrid") oraz pojedynczych nazwisk
     phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){0,2}\b', orig_title)
     results = []
     for p in phrases:
@@ -154,9 +248,15 @@ def extract_english_entities(orig_title):
             candidate = " ".join(filtered)
             if candidate not in results:
                 results.append(candidate)
-    # Sortuj tak, żeby dwuczłonowe (np. imię + nazwisko / nazwa klubu) były pierwsze
     results.sort(key=lambda x: (-len(x.split()), -len(x)))
-    return results[:5]
+    return results[:6]
+
+def find_club_stadium_from_text(combined_text):
+    lower = (combined_text or "").lower()
+    for club_key, stadium_name in CLUB_STADIUM_MAP.items():
+        if re.search(r'\b' + re.escape(club_key) + r'\b', lower):
+            return stadium_name
+    return None
 
 def is_football_article(title, full_text=""):
     t = (title + " " + full_text[:400]).lower()
@@ -254,11 +354,11 @@ def is_valid_photo_url(url):
     if not url:
         return False
     lower = url.lower()
-    if any(bad in lower for bad in ["flag", "logo", "crest", "kit_", "icon", "map", "diagram", "signature", ".svg"]):
+    if any(bad in lower for bad in ["flag", "logo", "crest", "kit_", "icon", "map", "diagram", "signature", "trophy", ".svg", ".gif"]):
         return False
     return any(ext in lower for ext in [".jpg", ".jpeg", ".png"])
 
-def fetch_wikipedia_main_image(query_term, lang="en"):
+def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=False):
     if not query_term or len(query_term.strip()) < 3:
         return None, None
     params = urllib.parse.urlencode({
@@ -266,8 +366,11 @@ def fetch_wikipedia_main_image(query_term, lang="en"):
         "format": "json",
         "generator": "search",
         "gsrsearch": query_term.strip(),
-        "gsrlimit": "4",
-        "prop": "pageimages",
+        "gsrlimit": "5",
+        "prop": "pageimages|extracts",
+        "exintro": "1",
+        "explaintext": "1",
+        "exsentences": "2",
         "pithumbsize": "1000",
         "pilicense": "free"
     })
@@ -282,8 +385,17 @@ def fetch_wikipedia_main_image(query_term, lang="en"):
             for page in sorted_pages:
                 thumb = page.get("thumbnail", {}).get("source")
                 page_image_name = page.get("pageimage", "")
-                if thumb and is_valid_photo_url(thumb) and is_valid_photo_url(page_image_name):
-                    return thumb, "Wikimedia Commons (CC)"
+                extract = (page.get("extract") or "").lower()
+
+                if not thumb or not is_valid_photo_url(thumb) or not is_valid_photo_url(page_image_name):
+                    continue
+
+                if require_football_context:
+                    football_words = ["football", "soccer", "midfielder", "striker", "defender", "goalkeeper", "manager", "coach", "piłkarz", "trener", "klub"]
+                    if not any(w in extract for w in football_words):
+                        continue
+
+                return thumb, "Wikimedia Commons (CC)"
     except Exception:
         pass
     return None, None
@@ -297,7 +409,7 @@ def fetch_wikimedia_commons_image(query_term):
         "generator": "search",
         "gsrsearch": query_term.strip(),
         "gsrnamespace": "6",
-        "gsrlimit": "6",
+        "gsrlimit": "8",
         "prop": "imageinfo",
         "iiprop": "url|extmetadata",
         "iiurlwidth": "1000"
@@ -313,7 +425,8 @@ def fetch_wikimedia_commons_image(query_term):
             for page in sorted_pages:
                 info = page.get("imageinfo", [{}])[0]
                 thumb_url = info.get("thumburl") or info.get("url")
-                if not is_valid_photo_url(thumb_url):
+                width = info.get("thumbwidth") or info.get("width") or 0
+                if not is_valid_photo_url(thumb_url) or (width and width < 400):
                     continue
                 meta = info.get("extmetadata", {})
                 license_name = meta.get("LicenseShortName", {}).get("value", "CC BY-SA")
@@ -324,42 +437,63 @@ def fetch_wikimedia_commons_image(query_term):
         pass
     return None, None
 
-def get_legal_article_image(player_name, club_or_topic, orig_title="", index=0):
-    search_candidates = []
+def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
+    """
+    Hierarchia doboru 100% legalnych zdjęć CC pod Google AdSense:
+    1. Konkretny piłkarz / trener (z weryfikacją kontekstu piłkarskiego na Wikipedii)
+    2. Nazwiska wyciągnięte bezpośrednio z tytułu artykułu
+    3. Prawdziwy stadion konkretnego klubu z mapy CLUB_STADIUM_MAP
+    4. Ogólny temat / klub podany przez Gemini
+    5. Ostatecznie fallback CC0 (Unsplash)
+    """
+    person_candidates = []
+    for p in (people_list or []):
+        if p and len(p.strip()) > 2:
+            person_candidates.append(p.strip())
 
-    if player_name and len(player_name.strip()) > 2:
-        search_candidates.append((player_name.strip(), True))
-        search_candidates.append((f"{player_name.strip()} footballer", True))
-
-    if club_or_topic and len(club_or_topic.strip()) > 2:
-        search_candidates.append((club_or_topic.strip(), False))
-
-    # Wyciągnij nazwiska i nazwy klubów z oryginalnego angielskiego tytułu jako dodatkowe zapytania
     for entity in extract_english_entities(orig_title):
-        search_candidates.append((f"{entity} footballer", True))
-        search_candidates.append((entity, False))
+        if entity not in person_candidates:
+            person_candidates.append(entity)
 
-    seen = set()
-    for query, is_person in search_candidates:
-        q_key = query.lower()
-        if q_key in seen:
+    # KROK 1: Szukaj konkretnej osoby (piłkarza / trenera) z weryfikacją piłkarską
+    seen_persons = set()
+    for person in person_candidates:
+        key = person.lower()
+        if key in seen_persons:
             continue
-        seen.add(q_key)
+        seen_persons.add(key)
 
-        img, credit = fetch_wikipedia_main_image(query, lang="en")
-        if img:
-            print(f"Zdjęcie znalezione (EN Wiki) dla '{query}'")
-            return img, credit
-
-        if not is_person:
-            img, credit = fetch_wikipedia_main_image(query, lang="pl")
+        for q in (person, f"{person} footballer", f"{person} football manager"):
+            img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
             if img:
-                print(f"Zdjęcie znalezione (PL Wiki) dla '{query}'")
+                print(f"[FOTO-OSOBA] Znaleziono zdjęcie piłkarskie dla: {person}")
                 return img, credit
 
-        img, credit = fetch_wikimedia_commons_image(query)
+        img, credit = fetch_wikimedia_commons_image(f"{person} football")
         if img:
-            print(f"Zdjęcie znalezione (Commons) dla '{query}'")
+            print(f"[FOTO-COMMONS] Znaleziono zdjęcie dla: {person}")
+            return img, credit
+
+    # KROK 2: Dopasuj stadion konkretnego klubu wspomnianego w artykule
+    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_or_topic}")
+    if stadium_name:
+        img, credit = fetch_wikipedia_main_image(stadium_name, lang="en", require_football_context=False)
+        if img:
+            print(f"[FOTO-STADION] Dopasowano stadion klubu: {stadium_name}")
+            return img, credit
+        img, credit = fetch_wikimedia_commons_image(stadium_name)
+        if img:
+            print(f"[FOTO-STADION-COMMONS] Dopasowano stadion: {stadium_name}")
+            return img, credit
+
+    # KROK 3: Temat / klub zwrócony przez Gemini
+    if club_or_topic and len(club_or_topic.strip()) > 2:
+        img, credit = fetch_wikipedia_main_image(club_or_topic.strip(), lang="en", require_football_context=False)
+        if img:
+            print(f"[FOTO-TEMAT] Znaleziono dla tematu: {club_or_topic}")
+            return img, credit
+        img, credit = fetch_wikimedia_commons_image(club_or_topic.strip())
+        if img:
             return img, credit
 
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
@@ -573,14 +707,14 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f"Jesteś redaktorem polskiego portalu piłkarskiego PITCH ZONE.\n"
             f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami.\n\n"
             f"Wymagania:\n"
-            f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co powiedział trener).\n"
+            f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co dokładnie powiedział trener).\n"
             f"2. Całość (title, summary, paragraphs) MUSI być w 100% po polsku.\n"
             f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z pięcioma polami:\n"
             f'- "title": dynamiczny nagłówek po polsku (max 85 znaków)\n'
             f'- "summary": zajawka 1-2 zdania po polsku z głównym faktem (max 190 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
-            f'- "player": pełne imię i nazwisko głównego piłkarza lub trenera w artykule po angielsku (np. "Harry Kane", "Mikel Arteta" lub "" jeśli brak osoby)\n'
-            f'- "topic": angielska nazwa głównego klubu lub stadionu do wyszukania zdjęcia w Wikipedii (np. "Arsenal F.C.", "Real Madrid CF", "FC Barcelona")\n\n'
+            f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej (np. ["Mohamed Salah", "Arne Slot"])\n'
+            f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu (np. "Liverpool F.C.", "Real Madrid CF", "Arsenal F.C.")\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
             f"Treść artykułu źródłowego:\n{source_text[:3500]}"
         )
@@ -604,13 +738,15 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         pl_title = parsed.get("title", "").strip()
                         pl_summary = parsed.get("summary", "").strip()
                         paragraphs = parsed.get("paragraphs", [])
-                        player_name = parsed.get("player", "")
+                        people_list = parsed.get("people", [])
+                        if isinstance(people_list, str):
+                            people_list = [people_list] if people_list else []
                         topic_name = parsed.get("topic", "")
 
                         if pl_title and pl_summary and not looks_english(pl_title):
                             html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
                             print(f"SUKCES Gemini ({model_name}): {pl_title}")
-                            return pl_title, pl_summary, html_body, player_name, topic_name
+                            return pl_title, pl_summary, html_body, people_list, topic_name
                 except urllib.error.HTTPError as he:
                     print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
                     if he.code in (429, 503) and attempt == 0:
@@ -621,7 +757,6 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                     print(f"Błąd Gemini ({model_name}): {e}")
                     break
 
-    # AWARYJNE TŁUMACZENIE NA POLSKI (z weryfikacją)
     print(f"Używam awaryjnego tłumaczenia PL dla: {orig_title}")
     pl_title = translate_chunk_to_pl(orig_title)
     if looks_english(pl_title):
@@ -634,9 +769,8 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_full}</p>"
 
     entities = extract_english_entities(orig_title)
-    guess_player = entities[0] if entities else ""
-    guess_topic = entities[1] if len(entities) > 1 else guess_player
-    return pl_title, pl_summary, html_body, guess_player, guess_topic
+    guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
+    return pl_title, pl_summary, html_body, entities[:3], guess_topic
 
 def send_to_discord_with_card(title, summary, portal_link, source, card_path):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
@@ -766,17 +900,16 @@ def check_news():
                             time.sleep(3)
 
                         source_context = fetch_source_facts(link, rss_summary)
-                        pl_title, pl_summary, pl_html_body, player_name, topic_name = summarize_in_polish_with_gemini(
+                        pl_title, pl_summary, pl_html_body, people_list, topic_name = summarize_in_polish_with_gemini(
                             orig_title, source_context, source, models_list
                         )
 
-                        # Twarda blokada: jeśli mimo wszystko tytuł nadal wygląda na angielski, pomiń wpis zamiast wrzucać po angielsku
                         if looks_english(pl_title):
                             print(f"Pominięto nieprzetłumaczony wpis: {pl_title}")
                             continue
 
                         legal_img_url, legal_img_credit = get_legal_article_image(
-                            player_name, topic_name, orig_title=orig_title, index=new_sent_count
+                            people_list, topic_name, orig_title=orig_title, pl_title=pl_title, index=new_sent_count
                         )
                         cat_code, badge_text, badge_color = detect_category(
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
