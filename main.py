@@ -42,7 +42,19 @@ FALLBACK_IMAGES = [
     PROTO + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
 ]
 
-# Mapa klubów -> dokładne nazwy stadionów/obiektów na Wikipedii (gwarantuje adekwatne, legalne zdjęcie CC)
+# Polacy w ligach zagranicznych (odmiany podstawowe i rdzenie nazwisk)
+POLISH_PLAYERS_ABROAD = [
+    "lewandowsk", "szczęsn", "szczesn", "zielińsk", "zielinsk", "zalewsk",
+    "kiwior", "matty cash", "bednarek", "bułka", "bulka", "skorupsk",
+    "grabara", "drągowsk", "dragowsk", "majeck", "piątek", "piatek",
+    "świdersk", "swidersk", "buksa", "milik", "moder", "szzymańsk",
+    "szymansk", "urbańsk", "urbansk", "kamińsk", "kaminsk", "frankowsk",
+    "slisz", "bogusz", "walukiewicz", "dawidowicz", "bereszyńsk", "bereszynsk",
+    "puchacz", "kozłowsk", "kozlowsk", "karbownik", "głuszek", "oiędzk",
+    "oyedele", "marczuk", "skarżyńsk", "szymkowiak"
+]
+
+# Mapa klubów -> dokładne nazwy stadionów/obiektów na Wikipedii
 CLUB_STADIUM_MAP = {
     # Premier League
     "arsenal": "Emirates Stadium",
@@ -141,6 +153,7 @@ CLUB_STADIUM_MAP = {
 }
 
 CATEGORY_META = {
+    "PL_ABROAD": ("Polacy za granicą", "bg-red-700", (185, 28, 28)),
     "EKS": ("Ekstraklasa", "bg-rose-600", (225, 29, 72)),
     "BL": ("Bundesliga", "bg-amber-600", (217, 119, 6)),
     "LL": ("La Liga", "bg-red-600", (220, 38, 38)),
@@ -151,6 +164,86 @@ CATEGORY_META = {
     "ECL": ("Liga Konferencji", "bg-teal-600", (13, 148, 136)),
     "OTHER": ("Inne Ligi", "bg-emerald-600", (5, 150, 105)),
 }
+
+# ================= DEDUPLIKACJA TEMATÓW MIĘDZY ŹRÓDŁAMI =================
+DEDUP_STOPWORDS = {
+    "oficjalnie", "pilne", "sensacja", "hit", "wielki", "nowy", "nowa", "nowe",
+    "trener", "pilkarz", "zawodnik", "klub", "klubu", "meczu", "mecz", "ligi",
+    "liga", "sezon", "sezonu", "transfer", "kontuzja", "uraz", "wygrana",
+    "porazka", "remis", "przeciwko", "przed", "po", "oraz", "jest", "bedzie",
+    "moze", "chce", "mowi", "zdradza", "potwierdza", "decyzja", "sprawa",
+    "the", "and", "for", "with", "from", "after", "before", "against", "into",
+    "over", "under", "news", "update", "report", "breaking", "official",
+    "confirmed", "boss", "manager", "coach", "striker", "defender", "midfielder",
+    "player", "star", "club", "team", "game", "match", "season", "league"
+}
+
+def normalize_title_tokens(title):
+    s = (title or "").lower().replace("ł", "l")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    raw_words = re.findall(r'\b[a-z0-9]{3,}\b', s)
+    tokens = set()
+    for w in raw_words:
+        if w in DEDUP_STOPWORDS:
+            continue
+        # Proste ujednolicenie rdzenia wyrazu (odmiana PL/EN)
+        stem = w[:6] if len(w) > 6 else w
+        tokens.add(stem)
+    return tokens
+
+def extract_proper_nouns_lower(text):
+    words = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]{3,}\b', text or "")
+    ignore = {"The", "Oficjalnie", "Pilne", "Premier", "League", "Serie", "Liga", "Champions", "Europa", "Real", "United", "City"}
+    res = set()
+    for w in words:
+        if w not in ignore:
+            norm = unicodedata.normalize("NFD", w.lower().replace("ł", "l"))
+            norm = "".join(c for c in norm if unicodedata.category(c) != "Mn")
+            res.add(norm[:6] if len(norm) > 6 else norm)
+    return res
+
+def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
+    cand_tokens = normalize_title_tokens(f"{candidate_title} {orig_title}")
+    cand_nouns = extract_proper_nouns_lower(f"{candidate_title} {orig_title}")
+    if len(cand_tokens) < 2:
+        return False
+
+    for old_title in existing_titles:
+        old_tokens = normalize_title_tokens(old_title)
+        if len(old_tokens) < 2:
+            continue
+
+        common = cand_tokens & old_tokens
+        union = cand_tokens | old_tokens
+        jaccard = len(common) / max(1, len(union))
+
+        old_nouns = extract_proper_nouns_lower(old_title)
+        common_nouns = cand_nouns & old_nouns
+
+        # Duplikat gdy: wysokie ogólne podobieństwo tytułów LUB min. 2 te same nazwiska/kluby + wspólny kontekst
+        if jaccard >= 0.42 or len(common) >= 4 or (len(common_nouns) >= 2 and len(common) >= 3):
+            return True
+    return False
+
+def fetch_existing_titles_from_github():
+    if not GH_TOKEN:
+        return []
+    api_url = PROTO + f"api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    headers = {
+        "Authorization": f"token {GH_TOKEN}",
+        "Accept": "application/vnd.github.v3+json",
+        "User-Agent": "PitchZone-Bot"
+    }
+    try:
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as res:
+            file_data = json.loads(res.read().decode('utf-8'))
+            existing_news = json.loads(base64.b64decode(file_data["content"]).decode('utf-8'))
+            return [art.get("title", "") for art in existing_news[:45] if art.get("title")]
+    except Exception as e:
+        print(f"Nie udało się pobrać tytułów do deduplikacji: {e}")
+        return []
 
 def create_article_slug(title):
     s = (title or "").lower().replace("ł", "l")
@@ -297,9 +390,24 @@ def is_football_article(title, full_text=""):
     ]
     return not any(bad in t for bad in non_football_keywords)
 
+def has_polish_player_abroad(title, full_text=""):
+    t_title = (title or "").lower()
+    t_body = (title + " " + full_text[:650]).lower()
+    if any(p in t_title for p in POLISH_PLAYERS_ABROAD):
+        return True
+    # W treści wymagamy żeby nie był to wyłącznie artykuł o Ekstraklasie
+    if "ekstraklas" not in t_body and "puchar polski" not in t_body:
+        if any(p in t_body for p in POLISH_PLAYERS_ABROAD):
+            return True
+    return False
+
 def detect_category(title, full_text="", default_cat=None):
     t_title = (title or "").lower()
     t = (title + " " + full_text[:700]).lower()
+
+    # Najpierw sprawdzamy wątek "Polacy za granicą" (jeśli nie jest to czysta Ekstraklasa)
+    if default_cat != "EKS" and has_polish_player_abroad(title, full_text):
+        return "PL_ABROAD", CATEGORY_META["PL_ABROAD"][0], CATEGORY_META["PL_ABROAD"][1]
     
     if re.search(r'\b(liga mistrzów|champions league|ucl)\b', t_title) or re.search(r'\b(liga mistrzów|champions league|ucl)\b', t):
         return "CL", CATEGORY_META["CL"][0], CATEGORY_META["CL"][1]
@@ -320,20 +428,19 @@ def detect_category(title, full_text="", default_cat=None):
         "man city", "manchester city", "chelsea", "tottenham", "newcastle", "aston villa",
         "everton", "west ham", "crystal palace", "brighton", "fulham", "bournemouth",
         "wolves", "wolverhampton", "brentford", "nottingham", "ipswich", "leicester",
-        "southampton", "kiwior", "cash", "bednarek"
+        "southampton"
     ]
     ll_keywords = [
         "la liga", "laliga", "real madrid", "real madryt", "barcelona", "barca",
-        "atletico", "atlético", "mbappe", "mbappé", "vinicius", "yamal", "lewandowski",
-        "szczęsny", "sevilla", "espanyol", "bilbao", "athletic club", "sociedad",
+        "atletico", "atlético", "mbappe", "mbappé", "vinicius", "yamal",
+        "sevilla", "espanyol", "bilbao", "athletic club", "sociedad",
         "villarreal", "valencia", "betis", "celta", "girona", "osasuna", "mallorca",
         "getafe", "rayo vallecano"
     ]
     sa_keywords = [
         "serie a", "juventus", "inter mediolan", "ac milan", "napoli", "as roma",
         "lazio", "atalanta", "fiorentina", "bologna", "torino", "monza", "udinese",
-        "genoa", "cagliari", "verona", "parma", "como", "empoli", "lecce", "venezia",
-        "zieliński", "zalewski"
+        "genoa", "cagliari", "verona", "parma", "como", "empoli", "lecce", "venezia"
     ]
     bl_keywords = [
         "bundesliga", "bayern", "monachium", "munich", "borussia", "dortmund",
@@ -457,14 +564,6 @@ def fetch_wikimedia_commons_image(query_term):
     return None, None
 
 def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
-    """
-    Hierarchia doboru 100% legalnych zdjęć CC pod Google AdSense:
-    1. Konkretny piłkarz / trener (z weryfikacją kontekstu piłkarskiego na Wikipedii)
-    2. Pełne imiona i nazwiska wyciągnięte z tytułu artykułu
-    3. Prawdziwy stadion konkretnego klubu z mapy CLUB_STADIUM_MAP
-    4. Ogólny temat / klub podany przez Gemini
-    5. Ostatecznie fallback CC0 (Unsplash)
-    """
     person_candidates = []
     for p in (people_list or []):
         if p and len(p.strip()) > 2:
@@ -891,6 +990,7 @@ def push_news_to_website(new_articles):
 
 def check_news():
     sent_links = load_sent_news()
+    known_titles = fetch_existing_titles_from_github()
     new_sent_count = 0
     website_batch = []
     models_list = get_available_flash_models()
@@ -919,6 +1019,12 @@ def check_news():
                             sent_links.add(link)
                             continue
 
+                        # Wstępna weryfikacja duplikatu przed wywołaniem API
+                        if is_duplicate_topic(orig_title, known_titles):
+                            print(f"[DUPLIKAT-WSTĘPNY] Pominięto powtórzony temat: {orig_title}")
+                            sent_links.add(link)
+                            continue
+
                         if new_sent_count > 0:
                             time.sleep(3)
 
@@ -929,6 +1035,12 @@ def check_news():
 
                         if looks_english(pl_title) or looks_english(pl_summary):
                             print(f"Pominięto nieprzetłumaczony wpis: {pl_title}")
+                            continue
+
+                        # Końcowa weryfikacja duplikatu po przetłumaczeniu na PL
+                        if is_duplicate_topic(pl_title, known_titles, orig_title=orig_title):
+                            print(f"[DUPLIKAT-PL] Pominięto powtórzony temat: {pl_title}")
+                            sent_links.add(link)
                             continue
 
                         legal_img_url, legal_img_credit = get_legal_article_image(
@@ -950,6 +1062,7 @@ def check_news():
                         send_to_discord_with_card(pl_title, pl_summary, portal_direct_link, source, card_path)
 
                         sent_links.add(link)
+                        known_titles.insert(0, pl_title)
                         new_sent_count += 1
                         now_str = datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%d.%m • %H:%M")
 
