@@ -13,7 +13,7 @@ import textwrap
 import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 PROTO = "https" + "://"
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "").strip()
@@ -21,25 +21,25 @@ HISTORY_FILE = "sent_news.txt"
 
 GITHUB_REPO = "kamil1946/strona-bot-pilkarski"
 GITHUB_FILE_PATH = "news.json"
-SITE_URL = "https://pitchzone.pl"
+SITE_URL = "[https://pitchzone.pl](https://pitchzone.pl)"
 LOGO_PATH = "logo-bramkarz.png"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 RSS_SOURCES = [
-    ("Weszło", PROTO + "weszlo.com/feed/", "EKS", 2),
+    ("Weszło", PROTO + "[weszlo.com/feed/](https://weszlo.com/feed/)", "EKS", 2),
     ("Football Italia", PROTO + "football-italia.net/feed/", "SA", 3),
-    ("Bulinews", PROTO + "bulinews.com/rss.xml", "BL", 3),
+    ("Bulinews", PROTO + "[bulinews.com/rss.xml](https://bulinews.com/rss.xml)", "BL", 3),
     ("Football España", PROTO + "www.football-espana.net/feed", "LL", 3),
     ("BBC Sport", PROTO + "feeds.bbci.co.uk/sport/football/rss.xml", "PL", 2),
-    ("Sky Sports", PROTO + "www.skysports.com/rss/11095", "PL", 2),
+    ("Sky Sports", PROTO + "[www.skysports.com/rss/11095](https://www.skysports.com/rss/11095)", "PL", 2),
 ]
 
 FALLBACK_IMAGES = [
-    PROTO + "images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80",
-    PROTO + "images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80",
-    PROTO + "images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80",
-    PROTO + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
+    PROTO + "[images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80)",
+    PROTO + "[images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80)",
+    PROTO + "[images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80)",
+    PROTO + "[images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80](https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80)",
 ]
 
 # Polacy w ligach zagranicznych (odmiany podstawowe i rdzenie nazwisk)
@@ -187,7 +187,6 @@ def normalize_title_tokens(title):
     for w in raw_words:
         if w in DEDUP_STOPWORDS:
             continue
-        # Proste ujednolicenie rdzenia wyrazu (odmiana PL/EN)
         stem = w[:6] if len(w) > 6 else w
         tokens.add(stem)
     return tokens
@@ -221,7 +220,6 @@ def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
         old_nouns = extract_proper_nouns_lower(old_title)
         common_nouns = cand_nouns & old_nouns
 
-        # Duplikat gdy: wysokie ogólne podobieństwo tytułów LUB min. 2 te same nazwiska/kluby + wspólny kontekst
         if jaccard >= 0.42 or len(common) >= 4 or (len(common_nouns) >= 2 and len(common) >= 3):
             return True
     return False
@@ -229,7 +227,7 @@ def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
 def fetch_existing_titles_from_github():
     if not GH_TOKEN:
         return []
-    api_url = PROTO + f"api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = PROTO + f"[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -304,7 +302,7 @@ def translate_chunk_to_pl(text):
             "dt": "t",
             "q": text.strip()[:900]
         })
-        url = f"{PROTO}translate.googleapis.com/translate_a/single?{params}"
+        url = f"{PROTO}[translate.googleapis.com/translate_a/single](https://translate.googleapis.com/translate_a/single)?{params}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode("utf-8"))
@@ -395,7 +393,6 @@ def has_polish_player_abroad(title, full_text=""):
     t_body = (title + " " + full_text[:650]).lower()
     if any(p in t_title for p in POLISH_PLAYERS_ABROAD):
         return True
-    # W treści wymagamy żeby nie był to wyłącznie artykuł o Ekstraklasie
     if "ekstraklas" not in t_body and "puchar polski" not in t_body:
         if any(p in t_body for p in POLISH_PLAYERS_ABROAD):
             return True
@@ -405,7 +402,6 @@ def detect_category(title, full_text="", default_cat=None):
     t_title = (title or "").lower()
     t = (title + " " + full_text[:700]).lower()
 
-    # Najpierw sprawdzamy wątek "Polacy za granicą" (jeśli nie jest to czysta Ekstraklasa)
     if default_cat != "EKS" and has_polish_player_abroad(title, full_text):
         return "PL_ABROAD", CATEGORY_META["PL_ABROAD"][0], CATEGORY_META["PL_ABROAD"][1]
     
@@ -501,7 +497,7 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         "pilicense": "free"
     })
     url = f"{PROTO}{lang}.wikipedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
+    headers = {"User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl)"}
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as res:
@@ -541,7 +537,7 @@ def fetch_wikimedia_commons_image(query_term):
         "iiurlwidth": "1000"
     })
     url = f"{PROTO}commons.wikimedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
+    headers = {"User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl)"}
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as res:
@@ -573,7 +569,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
         if entity not in person_candidates:
             person_candidates.append(entity)
 
-    # KROK 1: Szukaj konkretnej osoby (piłkarza / trenera) z weryfikacją piłkarską
     seen_persons = set()
     for person in person_candidates:
         key = person.lower()
@@ -592,7 +587,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
             print(f"[FOTO-COMMONS] Znaleziono zdjęcie dla: {person}")
             return img, credit
 
-    # KROK 2: Dopasuj stadion konkretnego klubu wspomnianego w artykule
     stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_or_topic}")
     if stadium_name:
         img, credit = fetch_wikipedia_main_image(stadium_name, lang="en", require_football_context=False)
@@ -604,7 +598,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
             print(f"[FOTO-STADION-COMMONS] Dopasowano stadion: {stadium_name}")
             return img, credit
 
-    # KROK 3: Temat / klub zwrócony przez Gemini
     if club_or_topic and len(club_or_topic.strip()) > 2:
         img, credit = fetch_wikipedia_main_image(club_or_topic.strip(), lang="en", require_football_context=False)
         if img:
@@ -652,15 +645,39 @@ def load_white_logo(target_height=48):
 
 def download_image_rgba(url):
     headers = {
-        "User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl) Python-urllib"
+        "User-Agent": "PitchZoneBot/1.0 ([https://pitchzone.pl](https://pitchzone.pl); contact@pitchzone.pl) Python-urllib"
     }
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=12) as res:
         return Image.open(io.BytesIO(res.read())).convert("RGBA")
 
+def should_highlight_title_word(word):
+    clean = re.sub(r'[^\wąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]', '', word)
+    if len(clean) < 4:
+        return False
+    hot_words = {
+        "oficjalnie", "pilne", "sensacja", "hit", "transfer", "kontuzja",
+        "wygrana", "porażka", "bramka", "gol", "hat-trick", "finał", "derby"
+    }
+    if clean.lower() in hot_words:
+        return True
+    if clean[0].isupper() and clean.lower() not in {"polski", "polska", "polsce", "nowy", "nowa", "wielki"}:
+        return True
+    return False
+
+def draw_highlighted_title_line(draw, x, y, line_text, font, default_color=(255, 255, 255, 255), accent_color=(192, 132, 252, 255)):
+    words = line_text.split(" ")
+    curr_x = x
+    space_w = draw.textbbox((0, 0), " ", font=font)[2]
+    for idx, w in enumerate(words):
+        color = accent_color if (idx > 0 and should_highlight_title_word(w)) else default_color
+        draw.text((curr_x, y), w, font=font, fill=color)
+        w_width = draw.textbbox((0, 0), w, font=font)[2]
+        curr_x += w_width + space_w
+
 def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code, title, summary, output_path="social_card.png"):
     W, H = 1080, 1350
-    canvas = Image.new("RGBA", (W, H), (8, 8, 12, 255))
+    canvas = Image.new("RGBA", (W, H), (7, 7, 11, 255))
 
     bg = None
     actual_credit = img_credit or "Unsplash (CC0)"
@@ -673,10 +690,10 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
             print(f"Próba pobrania tła ({candidate_url}) nieudana: {e}")
 
     if bg:
-        target_ratio = W / (H * 0.72)
+        target_ratio = W / (H * 0.74)
         bg_ratio = bg.width / max(1, bg.height)
         if bg_ratio > target_ratio:
-            new_h = int(H * 0.72)
+            new_h = int(H * 0.74)
             new_w = int(new_h * bg_ratio)
         else:
             new_w = W
@@ -684,28 +701,41 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
 
         bg = bg.resize((new_w, new_h), Image.Resampling.LANCZOS)
         left = max(0, (new_w - W) // 2)
-        bg = bg.crop((left, 0, left + W, min(new_h, int(H * 0.72))))
+        bg = bg.crop((left, 0, left + W, min(new_h, int(H * 0.74))))
         canvas.paste(bg, (0, 0))
 
+    # Warstwa gradientów + fioletowej poświaty (glow)
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw_ov = ImageDraw.Draw(overlay)
-    for y in range(210):
-        alpha = int(210 * (1 - y / 210))
-        draw_ov.line([(0, y), (W, y)], fill=(5, 5, 8, alpha))
 
-    grad_start = 420
-    grad_end = 950
+    # Górny cień pod logo
+    for y in range(230):
+        alpha = int(225 * (1 - y / 230))
+        draw_ov.line([(0, y), (W, y)], fill=(5, 5, 9, alpha))
+
+    # Dolne przejście w głęboki ciemny fiolet/czerń
+    grad_start = 410
+    grad_end = 940
     for y in range(grad_start, H):
         if y < grad_end:
             ratio = (y - grad_start) / (grad_end - grad_start)
-            alpha = int(255 * (ratio ** 1.4))
+            alpha = int(255 * (ratio ** 1.35))
         else:
             alpha = 255
-        draw_ov.line([(0, y), (W, y)], fill=(8, 8, 12, alpha))
+        draw_ov.line([(0, y), (W, y)], fill=(8, 8, 13, alpha))
 
     canvas = Image.alpha_composite(canvas, overlay)
+
+    # Subtelna fioletowa poświata w lewym dolnym narożniku
+    glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw_glow = ImageDraw.Draw(glow_layer)
+    draw_glow.ellipse([(-180, 680), (540, 1280)], fill=(126, 34, 206, 48))
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=95))
+    canvas = Image.alpha_composite(canvas, glow_layer)
+
     draw = ImageDraw.Draw(canvas)
 
+    # Górny pasek: logo PITCH ZONE po lewej + źródło w pigułce po prawej
     text_start_x = 64
     logo_img = load_white_logo(target_height=48)
     if logo_img:
@@ -713,59 +743,92 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         text_start_x = 64 + logo_img.width + 18
 
     font_brand = load_font_safe(40, bold=True)
-    font_sub = load_font_safe(15, bold=True)
+    font_sub = load_font_safe(14, bold=True)
     draw.text((text_start_x, 50), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
     pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
     draw.text((text_start_x + pitch_w + 12, 50), "ZONE", font=font_brand, fill=(168, 85, 247, 255))
-    draw.text((text_start_x, 96), "SERWIS PIŁKARSKI", font=font_sub, fill=(185, 185, 200, 255))
+    draw.text((text_start_x, 96), "SERWIS PIŁKARSKI", font=font_sub, fill=(185, 185, 205, 255))
 
+    # Pigułka źródła w prawym górnym rogu
+    src_pill_text = f"ŹRÓDŁO: {source_name.upper()}"
+    font_src_pill = load_font_safe(16, bold=True)
+    sp_box = draw.textbbox((0, 0), src_pill_text, font=font_src_pill)
+    sp_w = (sp_box[2] - sp_box[0]) + 32
+    draw.rounded_rectangle(
+        [(W - 64 - sp_w, 58), (W - 64, 96)],
+        radius=19,
+        fill=(15, 15, 24, 215),
+        outline=(168, 85, 247, 130),
+        width=2
+    )
+    draw.text((W - 64 - sp_w + 16, 68), src_pill_text, font=font_src_pill, fill=(230, 230, 245, 255))
+
+    # Odznaka kategorii
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = badge_text.upper()
-    font_badge = load_font_safe(23, bold=True)
+    font_badge = load_font_safe(22, bold=True)
     b_box = draw.textbbox((0, 0), badge_label, font=font_badge)
-    b_w = (b_box[2] - b_box[0]) + 42
-    badge_y = 750
+    b_w = (b_box[2] - b_box[0]) + 44
+    badge_y = 735
     draw.rounded_rectangle([(64, badge_y), (64 + b_w, badge_y + 46)], radius=23, fill=(*badge_rgb, 255))
-    draw.text((85, badge_y + 9), badge_label, font=font_badge, fill=(255, 255, 255, 255))
+    draw.text((86, badge_y + 10), badge_label, font=font_badge, fill=(255, 255, 255, 255))
 
+    # Nagłówek z wyróżnieniem kluczowych nazwisk i klubów
     font_title = load_font_safe(50, bold=True)
     wrapped_title = textwrap.wrap(title, width=29)[:4]
     curr_y = badge_y + 66
     for line in wrapped_title:
-        draw.text((64, curr_y), line, font=font_title, fill=(255, 255, 255, 255))
+        draw_highlighted_title_line(draw, 64, curr_y, line, font_title)
         curr_y += 62
 
+    # Zajawka pod tytułem
     curr_y += 14
-    font_summary = load_font_safe(26, bold=False)
-    max_summary_y = H - 140
-    available_lines = max(1, (max_summary_y - curr_y) // 36)
+    font_summary = load_font_safe(25, bold=False)
+    max_summary_y = H - 150
+    available_lines = max(1, (max_summary_y - curr_y) // 35)
 
     clean_sum = (summary or "").strip()
-    wrapped_sum = textwrap.wrap(clean_sum, width=54)
+    wrapped_sum = textwrap.wrap(clean_sum, width=55)
     if len(wrapped_sum) > available_lines:
         sentences = re.split(r'(?<=[.!?])\s+', clean_sum)
         chosen = ""
         for s in sentences:
             candidate = (chosen + " " + s).strip() if chosen else s
-            if len(textwrap.wrap(candidate, width=54)) <= available_lines:
+            if len(textwrap.wrap(candidate, width=55)) <= available_lines:
                 chosen = candidate
             else:
                 break
         if chosen:
-            wrapped_sum = textwrap.wrap(chosen, width=54)
+            wrapped_sum = textwrap.wrap(chosen, width=55)
         else:
-            wrapped_sum = textwrap.wrap(clean_sum, width=54)[:available_lines]
+            wrapped_sum = textwrap.wrap(clean_sum, width=55)[:available_lines]
             wrapped_sum[-1] = wrapped_sum[-1].rstrip(" ,;:-") + "..."
 
     for line in wrapped_sum[:available_lines]:
-        draw.text((64, curr_y), line, font=font_summary, fill=(195, 195, 210, 255))
-        curr_y += 36
+        draw.text((64, curr_y), line, font=font_summary, fill=(200, 200, 215, 255))
+        curr_y += 35
 
-    draw.line([(64, H - 112), (W - 64, H - 112)], fill=(45, 45, 60, 255), width=2)
-    draw.rectangle([(64, H - 88), (71, H - 44)], fill=(168, 85, 247, 255))
-    draw.text((86, H - 88), f"WIĘCEJ NA PITCH ZONE  •  ŹRÓDŁO: {source_name.upper()}", font=load_font_safe(19, bold=True), fill=(225, 225, 240, 255))
-    credit_label = actual_credit[:65]
-    draw.text((86, H - 60), f"Zdjęcie: {credit_label} | Opracowanie informacyjne (art. 25 pr. aut.)", font=load_font_safe(15, bold=False), fill=(140, 140, 155, 255))
+    # Dolna sekcja z wyraźnym CTA i notą licencyjną
+    draw.line([(64, H - 122), (W - 64, H - 122)], fill=(50, 50, 68, 255), width=2)
+    draw.rectangle([(64, H - 96), (71, H - 46)], fill=(168, 85, 247, 255))
+    draw.text((86, H - 97), "PEŁNY ARTYKUŁ NA PITCHZONE.PL", font=load_font_safe(20, bold=True), fill=(245, 245, 255, 255))
+    credit_label = actual_credit[:52]
+    draw.text((86, H - 66), f"Foto: {credit_label} | Opracowanie (art. 25 pr. aut.)", font=load_font_safe(15, bold=False), fill=(145, 145, 165, 255))
+
+    # Pigułka CTA w prawym dolnym rogu
+    cta_text = "CZYTAJ WIĘCEJ  →"
+    font_cta = load_font_safe(17, bold=True)
+    cta_box = draw.textbbox((0, 0), cta_text, font=font_cta)
+    cta_w = (cta_box[2] - cta_box[0]) + 32
+    draw.rounded_rectangle(
+        [(W - 64 - cta_w, H - 94), (W - 64, H - 50)],
+        radius=22,
+        fill=(147, 51, 234, 255)
+    )
+    draw.text((W - 64 - cta_w + 16, H - 82), cta_text, font=font_cta, fill=(255, 255, 255, 255))
+
+    # Subtelna ramka zewnętrzna całej karty
+    draw.rectangle([(0, 0), (W - 1, H - 1)], outline=(168, 85, 247, 75), width=3)
 
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
     return output_path
@@ -806,7 +869,7 @@ def get_available_flash_models():
         print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
     try:
-        list_url = PROTO + f"generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
+        list_url = PROTO + f"[generativelanguage.googleapis.com/v1beta/models?key=](https://generativelanguage.googleapis.com/v1beta/models?key=){GEMINI_API_KEY}"
         req = urllib.request.Request(list_url)
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode('utf-8'))
@@ -823,18 +886,28 @@ def get_available_flash_models():
         print(f"Nie udało się pobrać listy modeli Gemini: {e}")
     return fallback_models
 
+def build_fallback_social_post(pl_title, pl_summary, badge_text):
+    clean_tag = re.sub(r'[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]', '', badge_text or "PiłkaNożna")
+    return (
+        f"🚨 {pl_title}\n\n"
+        f"{pl_summary}\n\n"
+        f"Co o tym sądzicie? Dajcie znać w komentarzach! 👇\n\n"
+        f"#{clean_tag} #PiłkaNożna #Football #PitchZone"
+    )
+
 def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models_list):
     if GEMINI_API_KEY and models_list:
         prompt = (
             f"Jesteś redaktorem polskiego portalu piłkarskiego PITCH ZONE.\n"
-            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami.\n\n"
+            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami oraz gotowy post na media społecznościowe (X / Instagram / TikTok).\n\n"
             f"Wymagania:\n"
             f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co dokładnie powiedział trener).\n"
-            f"2. Całość (title, summary, paragraphs) MUSI być w 100% po polsku.\n"
-            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z pięcioma polami:\n"
+            f"2. Całość (title, summary, paragraphs, social_post) MUSI być w 100% po polsku.\n"
+            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z sześcioma polami:\n"
             f'- "title": dynamiczny nagłówek po polsku (max 85 znaków)\n'
             f'- "summary": zajawka 1-2 zdania po polsku z głównym faktem (max 190 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
+            f'- "social_post": gotowy, angażujący wpis na X/Instagram (max 230 znaków) z 1-2 emotkami, krótkim pytaniem angażującym kibiców na końcu oraz 3-4 trafnymi hashtagami (zawsze dodaj #PitchZone)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej (np. ["Mohamed Salah", "Arne Slot"])\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu (np. "Liverpool F.C.", "Real Madrid CF", "Arsenal F.C.")\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
@@ -843,11 +916,11 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
         payload = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.4}
+            "generationConfig": {"temperature": 0.45}
         }).encode('utf-8')
 
         for model_name in models_list:
-            api_url = PROTO + f"generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+            api_url = PROTO + f"[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent?key={GEMINI_API_KEY}"
             for attempt in range(2):
                 try:
                     req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
@@ -860,6 +933,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         pl_title = parsed.get("title", "").strip()
                         pl_summary = parsed.get("summary", "").strip()
                         paragraphs = parsed.get("paragraphs", [])
+                        social_post = parsed.get("social_post", "").strip()
                         people_list = parsed.get("people", [])
                         if isinstance(people_list, str):
                             people_list = [people_list] if people_list else []
@@ -868,7 +942,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
                             html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
                             print(f"SUKCES Gemini ({model_name}): {pl_title}")
-                            return pl_title, pl_summary, html_body, people_list, topic_name
+                            return pl_title, pl_summary, html_body, social_post, people_list, topic_name
                 except urllib.error.HTTPError as he:
                     print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
                     if he.code in (429, 503) and attempt == 0:
@@ -892,20 +966,31 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
     entities = extract_english_entities(orig_title)
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
-    return pl_title, pl_summary, html_body, entities[:3], guess_topic
+    return pl_title, pl_summary, html_body, "", entities[:3], guess_topic
 
-def send_to_discord_with_card(title, summary, portal_link, source, card_path):
+def send_to_discord_with_card(title, summary, portal_link, source, card_path, social_post=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
         return
 
-    content_text = f"🚨 **NOWY NEWS PIŁKARSKI ({source})**\n\n**{title}**\n{summary}\n\n🔗 Czytaj na portalu: {portal_link}"
+    ready_social = (social_post or "").strip()
+    if "#pitchzone" not in ready_social.lower():
+        ready_social = f"{ready_social}\n\n#PitchZone #PiłkaNożna".strip()
+
+    content_text = (
+        f"🚨 **NOWY NEWS PIŁKARSKI ({source})**\n\n"
+        f"**{title}**\n"
+        f"{summary}\n\n"
+        f"🔗 Czytaj na portalu: {portal_link}\n\n"
+        f"📲 **Gotowy wpis na X / Instagram / TikTok (kliknij, aby skopiować):**\n"
+        f"```\n{ready_social}\n\n🔗 {portal_link}\n```"
+    )
 
     if card_path and os.path.exists(card_path):
         boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
         with open(card_path, "rb") as f:
             img_bytes = f.read()
 
-        payload_json = json.dumps({"content": content_text})
+        payload_json = json.dumps({"content": content_text[:1950]})
         body = (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="payload_json"\r\n'
@@ -932,7 +1017,7 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path):
 
     req = urllib.request.Request(
         WEBHOOK_URL,
-        data=json.dumps({"content": content_text}).encode('utf-8'),
+        data=json.dumps({"content": content_text[:1950]}).encode('utf-8'),
         headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'}
     )
     try:
@@ -956,7 +1041,7 @@ def push_news_to_website(new_articles):
     if not GH_TOKEN or not new_articles:
         return
 
-    api_url = PROTO + f"api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = PROTO + f"[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -1019,7 +1104,6 @@ def check_news():
                             sent_links.add(link)
                             continue
 
-                        # Wstępna weryfikacja duplikatu przed wywołaniem API
                         if is_duplicate_topic(orig_title, known_titles):
                             print(f"[DUPLIKAT-WSTĘPNY] Pominięto powtórzony temat: {orig_title}")
                             sent_links.add(link)
@@ -1029,7 +1113,7 @@ def check_news():
                             time.sleep(3)
 
                         source_context = fetch_source_facts(link, rss_summary)
-                        pl_title, pl_summary, pl_html_body, people_list, topic_name = summarize_in_polish_with_gemini(
+                        pl_title, pl_summary, pl_html_body, social_post, people_list, topic_name = summarize_in_polish_with_gemini(
                             orig_title, source_context, source, models_list
                         )
 
@@ -1037,7 +1121,6 @@ def check_news():
                             print(f"Pominięto nieprzetłumaczony wpis: {pl_title}")
                             continue
 
-                        # Końcowa weryfikacja duplikatu po przetłumaczeniu na PL
                         if is_duplicate_topic(pl_title, known_titles, orig_title=orig_title):
                             print(f"[DUPLIKAT-PL] Pominięto powtórzony temat: {pl_title}")
                             sent_links.add(link)
@@ -1050,6 +1133,9 @@ def check_news():
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
 
+                        if not social_post:
+                            social_post = build_fallback_social_post(pl_title, pl_summary, badge_text)
+
                         card_path = None
                         try:
                             card_path = generate_social_card(
@@ -1059,7 +1145,9 @@ def check_news():
                             print(f"Błąd generowania karty graficznej: {ge}")
 
                         portal_direct_link = f"{SITE_URL}/?news={create_article_slug(pl_title)}"
-                        send_to_discord_with_card(pl_title, pl_summary, portal_direct_link, source, card_path)
+                        send_to_discord_with_card(
+                            pl_title, pl_summary, portal_direct_link, source, card_path, social_post=social_post
+                        )
 
                         sent_links.add(link)
                         known_titles.insert(0, pl_title)
