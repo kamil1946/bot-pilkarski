@@ -309,13 +309,33 @@ def looks_english(text):
 def translate_chunk_to_pl(text):
     if not text or not text.strip():
         return ""
+    clean_q = text.strip()[:480]
+
+    # 1. MyMemory API (nie blokuje IP GitHub Actions)
+    try:
+        params = urllib.parse.urlencode({
+            "q": clean_q,
+            "langpair": "en|pl",
+            "de": "kontakt@pitchzone.pl"
+        })
+        url = f"{BASE_PREFIX}api.mymemory.translated.net/get?{params}"
+        req = urllib.request.Request(url, headers={"User-Agent": "PitchZoneBot/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            translated = data.get("responseData", {}).get("translatedText", "").strip()
+            if translated and "MYMEMORY WARNING" not in translated.upper() and not looks_english(translated):
+                return html.unescape(translated)
+    except Exception as e:
+        print(f"Błąd MyMemory: {e}")
+
+    # 2. Rezerwowy Google GTX
     try:
         params = urllib.parse.urlencode({
             "client": "gtx",
             "sl": "auto",
             "tl": "pl",
             "dt": "t",
-            "q": text.strip()[:900]
+            "q": clean_q
         })
         url = f"{BASE_PREFIX}translate.googleapis.com/translate_a/single?{params}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -334,19 +354,19 @@ def fallback_translate_to_pl(text):
     chunks = []
     current = ""
     for s in sentences:
-        if len(current) + len(s) + 1 <= 750:
+        if len(current) + len(s) + 1 <= 450:
             current = (current + " " + s).strip()
         else:
             if current:
                 chunks.append(current)
-            current = s[:750]
+            current = s[:450]
     if current:
         chunks.append(current)
 
     translated_parts = []
     for ch in chunks:
         translated_parts.append(translate_chunk_to_pl(ch))
-        time.sleep(0.3)
+        time.sleep(0.4)
     return " ".join(translated_parts).strip()
 
 def extract_english_entities(orig_title):
@@ -386,7 +406,8 @@ def is_football_article(title, full_text=""):
     spam_keywords = [
         "t.me/", "telegram", "join our channel", "lootmudra", "free earning",
         "promo code", "airdrop", "crypto", "casino", "kasyno", "giveaway",
-        "whatsapp", "subscribe to", "click here"
+        "whatsapp", "subscribe to", "click here", "match of the day",
+        "football daily podcast", "bbc radio 5 live"
     ]
     if any(spam in t for spam in spam_keywords):
         return False
@@ -695,7 +716,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         except Exception as e:
             print(f"Próba pobrania tła ({candidate_url}) nieudana: {e}")
 
-    # Zdjęcie wypełnia CAŁĄ kartę 1080x1350 (zero czarnej dziury)
     if bg:
         target_ratio = W / H
         bg_ratio = bg.width / max(1, bg.height)
@@ -712,7 +732,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         bg = bg.crop((left, top, left + W, min(new_h, top + H)))
         canvas.paste(bg, (0, 0))
 
-    # Gładki, naturalny gradient przyciemniający dół pod czytelny tekst
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw_ov = ImageDraw.Draw(overlay)
 
@@ -733,7 +752,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     canvas = Image.alpha_composite(canvas, overlay)
     draw = ImageDraw.Draw(canvas)
 
-    # Górny branding — czysty, bez zbędnych ramek
     text_start_x = 64
     logo_img = load_white_logo(target_height=46)
     if logo_img:
@@ -745,7 +763,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
     draw.text((text_start_x + pitch_w + 10, 54), "ZONE", font=font_brand, fill=(168, 85, 247, 255))
 
-    # Obliczamy układ dolnej sekcji od dołu ku górze, żeby nigdy nie było pustej dziury
     clean_sum = fit_summary_cleanly(summary, max_chars=145)
     font_summary = load_font_safe(26, bold=False)
     wrapped_sum = textwrap.wrap(clean_sum, width=52)[:2] if clean_sum else []
@@ -763,7 +780,6 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     title_top = sum_top - title_height - 14
     badge_top = title_top - badge_height - 22
 
-    # Pigułka kategorii
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = badge_text.upper()
     font_badge = load_font_safe(22, bold=True)
@@ -772,23 +788,19 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     draw.rounded_rectangle([(64, badge_top), (64 + b_w, badge_top + badge_height)], radius=12, fill=(*badge_rgb, 255))
     draw.text((85, badge_top + 10), badge_label, font=font_badge, fill=(255, 255, 255, 255))
 
-    # Pionowy fioletowy pasek akcentu obok nagłówka i zajawki
     draw.rectangle([(64, title_top + 6), (72, block_bottom - 6)], fill=(168, 85, 247, 255))
 
-    # Czysty, masywny biały nagłówek
     curr_y = title_top
     for line in wrapped_title:
         draw.text((92, curr_y), line, font=font_title, fill=(255, 255, 255, 255))
         curr_y += 66
 
-    # Zajawka pod nagłówkiem
     if wrapped_sum:
         curr_y = sum_top
         for line in wrapped_sum:
             draw.text((92, curr_y), line, font=font_summary, fill=(215, 215, 228, 255))
             curr_y += 36
 
-    # Czysta, minimalistyczna stopka na samym dole
     draw.line([(64, footer_y - 16), (W - 64, footer_y - 16)], fill=(255, 255, 255, 45), width=2)
     draw.text((64, footer_y), "PITCHZONE.PL", font=load_font_safe(22, bold=True), fill=(192, 132, 252, 255))
 
@@ -834,10 +846,11 @@ def fetch_source_facts(url, fallback_summary):
     return clean_html(fallback_summary)
 
 def get_available_flash_models():
-    fallback_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash"]
+    fallback_models = ["gemini-flash-latest", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-pro"]
     if not GEMINI_API_KEY:
         print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
+    excluded_words = ("image", "tts", "audio", "vision", "embedding", "robotics", "computer-use", "exp")
     try:
         list_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
         req = urllib.request.Request(list_url)
@@ -847,11 +860,25 @@ def get_available_flash_models():
             for m in data.get("models", []):
                 name = m.get("name", "").replace("models/", "")
                 methods = m.get("supportedGenerationMethods", [])
-                if "generateContent" in methods and "flash" in name and "thinking" not in name:
+                if (
+                    "generateContent" in methods
+                    and "gemini" in name
+                    and not any(bad in name.lower() for bad in excluded_words)
+                ):
                     found.append(name)
             if found:
-                found.sort(key=lambda x: (0 if "2.5-flash" in x else 1, x))
-                return found[:4]
+                def model_priority(m_name):
+                    if "flash-latest" in m_name:
+                        return (0, m_name)
+                    if "2.0-flash" in m_name and "lite" not in m_name:
+                        return (1, m_name)
+                    if "flash" in m_name:
+                        return (2, m_name)
+                    return (3, m_name)
+
+                found.sort(key=model_priority)
+                print(f"Dostępne modele tekstowe Gemini: {found[:6]}")
+                return found[:6]
     except Exception as e:
         print(f"Nie udało się pobrać listy modeli Gemini: {e}")
     return fallback_models
@@ -955,7 +982,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                 except urllib.error.HTTPError as he:
                     print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
                     if he.code in (429, 503) and attempt == 0:
-                        time.sleep(8)
+                        time.sleep(6)
                         continue
                     break
                 except Exception as e:
