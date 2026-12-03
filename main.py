@@ -34,10 +34,10 @@ GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 
-# TikTokowy tuning głosu: szybki, młody, dynamiczny ton pod krótkie rolki
-VOICE_NAME = "pl-PL-ZofiaNeural"
-VOICE_RATE = "+24%"
-VOICE_PITCH = "+9Hz"
+# TikTokowy tuning męskiego głosu: szybki, młody, dynamiczny ton pod krótkie rolki
+VOICE_NAME = "pl-PL-MarekNeural"
+VOICE_RATE = "+22%"
+VOICE_PITCH = "+8Hz"
 
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
@@ -856,7 +856,6 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
         card_y += card_h + 22
 
-    # Koniec 3. karty wypada ok. Y=1080..1240, więc cały dół (Y=1350..1850) jest wolny na napisy!
     p2 = "slajd_2_fakty.png"
     s2.convert("RGB").save(p2, "PNG", optimize=True)
     output_paths.append(p2)
@@ -934,7 +933,7 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
     - Krótkie, dynamiczne 2-3 wyrazowe paczki słów
     - Duża, masywna czcionka DejaVu Sans Bold
     - Jaskrawy żółto-złoty kolor (#FFE600 -> &H0000E6FF w BGR) z grubym czarnym obrysem i cieniem
-    - Umieszczone w dolnej wolnej strefie (MarginV=240 w rozdzielczości 1080x1920), ZERO zasłaniania kart!
+    - Umieszczone w dolnej wolnej strefie (MarginV=255 w rozdzielczości 1080x1920), ZERO zasłaniania kart!
     """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
@@ -978,7 +977,6 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
             end_t = max(end_t, total_duration - 0.04)
 
         wrapped = "\\N".join(textwrap.wrap(chunk, width=18)[:2])
-        # Delikatny efekt „pop” przy pojawieniu się każdego kafelka tekstu
         pop_tag = r"{\fscx92\fscy92\t(0,90,\fscx103\fscy103)\t(90,170,\fscx100\fscy100)}"
         events.append(
             f"Dialogue: 0,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{wrapped}"
@@ -993,7 +991,6 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
 def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
     if not ELEVENLABS_API_KEY:
         return False
-    # Domyślny energetyczny głos wielojęzyczny (Liam / Antoni)
     voice_id = "TX3LPaxmHKxFdv7VOQHJ"
     url = f"{BASE_PREFIX}api.elevenlabs.io/v1/text-to-speech/{voice_id}"
     payload = json.dumps({
@@ -1026,7 +1023,7 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
 
 def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     """
-    Generuje dynamiczne wideo 30 FPS z szybkim lektorem TikTok + żółto-czarnymi napisami na dole.
+    Generuje dynamiczne wideo 30 FPS z szybkim męskim lektorem TikTok + żółto-czarnymi napisami na dole.
     """
     if not slide_paths or len(slide_paths) < 3:
         return None
