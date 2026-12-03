@@ -183,6 +183,9 @@ DEDUP_STOPWORDS = {
     "player", "star", "club", "team", "game", "match", "season", "league"
 }
 
+OLD_YEARS_PATTERN = re.compile(r'\b(200\d|201\d|2020|2021|2022)\b')
+RECENT_YEARS_PATTERN = re.compile(r'\b(2024|2025|2026)\b')
+
 def sanitize_url(raw_url):
     u = (raw_url or "").strip()
     if "[" in u and "](" in u:
@@ -520,9 +523,99 @@ def is_valid_photo_url(url):
     if not url:
         return False
     lower = url.lower()
-    if any(bad in lower for bad in ["flag", "logo", "crest", "kit_", "icon", "map", "diagram", "signature", "trophy", ".svg", ".gif"]):
+    bad_tokens = [
+        "flag", "logo", "crest", "kit_", "icon", "map", "diagram",
+        "signature", "trophy", "cartoon", "caricature", "drawing",
+        "stadium_plan", "lineup", "formation", ".svg", ".gif"
+    ]
+    if any(bad in lower for bad in bad_tokens):
         return False
     return any(ext in lower for ext in [".jpg", ".jpeg", ".png"])
+
+def _score_commons_candidate(title, meta_date, width, height, club_hint=""):
+    """
+    Ocenia kandydatów z Wikimedia Commons tak, aby wygrywały AKTUALNE zdjęcia (2024-2026)
+    z obecnym klubem piłkarza, a stare zdjęcia z 2018 roku spadały na sam dół.
+    """
+    score = 0
+    combined = f"{title} {meta_date}".lower()
+
+    if "2026" in combined:
+        score += 120
+    elif "2025" in combined:
+        score += 105
+    elif "2024" in combined:
+        score += 85
+    elif "2023" in combined:
+        score += 35
+
+    if OLD_YEARS_PATTERN.search(combined):
+        score -= 90
+
+    if club_hint and len(club_hint.strip()) > 2:
+        club_words = [w.lower() for w in club_hint.split() if len(w) > 3]
+        if any(cw in combined for cw in club_words):
+            score += 45
+
+    if width and width >= 800:
+        score += 15
+    if height and width and height >= width * 0.7:
+        score += 10
+
+    return score
+
+def fetch_wikimedia_commons_image(query_term, club_hint="", prefer_recent=True):
+    if not query_term or len(query_term.strip()) < 3:
+        return None, None
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrsearch": f"filetype:bitmap {query_term.strip()}",
+        "gsrnamespace": "6",
+        "gsrlimit": "15",
+        "prop": "imageinfo",
+        "iiprop": "url|size|extmetadata",
+        "iiurlwidth": "1200"
+    })
+    url = f"{BASE_PREFIX}commons.wikimedia.org/w/api.php?{params}"
+    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=9) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            pages = data.get("query", {}).get("pages", {})
+            candidates = []
+
+            for page in pages.values():
+                info = page.get("imageinfo", [{}])[0]
+                thumb_url = info.get("thumburl") or info.get("url")
+                width = info.get("thumbwidth") or info.get("width") or 0
+                height = info.get("thumbheight") or info.get("height") or 0
+                page_title = page.get("title", "")
+
+                if not is_valid_photo_url(thumb_url) or not is_valid_photo_url(page_title):
+                    continue
+                if width and width < 450:
+                    continue
+
+                meta = info.get("extmetadata", {})
+                date_val = clean_html(meta.get("DateTimeOriginal", {}).get("value", ""))
+                score = _score_commons_candidate(page_title, date_val, width, height, club_hint=club_hint)
+
+                license_name = meta.get("LicenseShortName", {}).get("value", "CC BY-SA")
+                artist_raw = meta.get("Artist", {}).get("value", "Wikimedia Commons")
+                artist_clean = clean_html(artist_raw)[:40].strip() or "Wikimedia Commons"
+                candidates.append((score, thumb_url, f"Fot. {artist_clean} ({license_name})"))
+
+            if candidates:
+                candidates.sort(key=lambda x: x[0], reverse=True)
+                best_score, best_url, best_credit = candidates[0]
+                if not prefer_recent or best_score >= 20:
+                    return best_url, best_credit
+    except Exception:
+        pass
+    return None, None
 
 def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=False):
     if not query_term or len(query_term.strip()) < 3:
@@ -537,7 +630,7 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         "exintro": "1",
         "explaintext": "1",
         "exsentences": "2",
-        "pithumbsize": "1000",
+        "pithumbsize": "1200",
         "pilicense": "free"
     })
     url = f"{BASE_PREFIX}{lang}.wikipedia.org/w/api.php?{params}"
@@ -566,43 +659,6 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         pass
     return None, None
 
-def fetch_wikimedia_commons_image(query_term):
-    if not query_term or len(query_term.strip()) < 3:
-        return None, None
-    params = urllib.parse.urlencode({
-        "action": "query",
-        "format": "json",
-        "generator": "search",
-        "gsrsearch": query_term.strip(),
-        "gsrnamespace": "6",
-        "gsrlimit": "8",
-        "prop": "imageinfo",
-        "iiprop": "url|extmetadata",
-        "iiurlwidth": "1000"
-    })
-    url = f"{BASE_PREFIX}commons.wikimedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            pages = data.get("query", {}).get("pages", {})
-            sorted_pages = sorted(pages.values(), key=lambda x: x.get("index", 99))
-            for page in sorted_pages:
-                info = page.get("imageinfo", [{}])[0]
-                thumb_url = info.get("thumburl") or info.get("url")
-                width = info.get("thumbwidth") or info.get("width") or 0
-                if not is_valid_photo_url(thumb_url) or (width and width < 400):
-                    continue
-                meta = info.get("extmetadata", {})
-                license_name = meta.get("LicenseShortName", {}).get("value", "CC BY-SA")
-                artist_raw = meta.get("Artist", {}).get("value", "Wikimedia Commons")
-                artist_clean = clean_html(artist_raw)[:40].strip() or "Wikimedia Commons"
-                return thumb_url, f"Fot. {artist_clean} ({license_name})"
-    except Exception:
-        pass
-    return None, None
-
 def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
     person_candidates = []
     for p in (people_list or []):
@@ -613,41 +669,54 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
         if entity not in person_candidates:
             person_candidates.append(entity)
 
+    club_clean = (club_or_topic or "").strip()
     seen_persons = set()
+
     for person in person_candidates:
         key = person.lower()
         if key in seen_persons:
             continue
         seen_persons.add(key)
 
-        for q in (person, f"{person} footballer", f"{person} football manager"):
-            img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
+        # 1. Najpierw szukamy ŚWIEŻYCH zdjęć piłkarza z lat 2024-2026 lub z obecnym klubem
+        recent_queries = [f"{person} 2026", f"{person} 2025", f"{person} 2024"]
+        if club_clean and club_clean.lower() != key:
+            recent_queries.insert(0, f"{person} {club_clean}")
+
+        for rq in recent_queries:
+            img, credit = fetch_wikimedia_commons_image(rq, club_hint=club_clean, prefer_recent=True)
             if img:
-                print(f"[FOTO-OSOBA] Znaleziono zdjęcie piłkarskie dla: {person}")
+                print(f"[FOTO-AKTUALNE] Znaleziono świeże zdjęcie ({rq})")
                 return img, credit
 
-        img, credit = fetch_wikimedia_commons_image(f"{person} football")
+        # 2. Jeśli nie ma z ostatnich 2 lat, bierzemy najlepsze zdjęcie piłkarskie z Commons lub Wikipedii
+        img, credit = fetch_wikimedia_commons_image(f"{person} football", club_hint=club_clean, prefer_recent=False)
         if img:
             print(f"[FOTO-COMMONS] Znaleziono zdjęcie dla: {person}")
             return img, credit
 
-    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_or_topic}")
+        for q in (person, f"{person} footballer", f"{person} football manager"):
+            img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
+            if img:
+                print(f"[FOTO-WIKI] Znaleziono zdjęcie piłkarskie dla: {person}")
+                return img, credit
+
+    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_clean}")
     if stadium_name:
+        img, credit = fetch_wikimedia_commons_image(stadium_name, prefer_recent=False)
+        if img:
+            print(f"[FOTO-STADION] Dopasowano stadion: {stadium_name}")
+            return img, credit
         img, credit = fetch_wikipedia_main_image(stadium_name, lang="en", require_football_context=False)
         if img:
-            print(f"[FOTO-STADION] Dopasowano stadion klubu: {stadium_name}")
-            return img, credit
-        img, credit = fetch_wikimedia_commons_image(stadium_name)
-        if img:
-            print(f"[FOTO-STADION-COMMONS] Dopasowano stadion: {stadium_name}")
             return img, credit
 
-    if club_or_topic and len(club_or_topic.strip()) > 2:
-        img, credit = fetch_wikipedia_main_image(club_or_topic.strip(), lang="en", require_football_context=False)
+    if club_clean and len(club_clean) > 2:
+        img, credit = fetch_wikimedia_commons_image(club_clean, prefer_recent=False)
         if img:
-            print(f"[FOTO-TEMAT] Znaleziono dla tematu: {club_or_topic}")
+            print(f"[FOTO-TEMAT] Znaleziono dla tematu: {club_clean}")
             return img, credit
-        img, credit = fetch_wikimedia_commons_image(club_or_topic.strip())
+        img, credit = fetch_wikipedia_main_image(club_clean, lang="en", require_football_context=False)
         if img:
             return img, credit
 
@@ -733,7 +802,7 @@ def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
 
         bg = bg.resize((new_w, new_h), Image.Resampling.LANCZOS)
         left = max(0, (new_w - W) // 2)
-        top = max(0, int((new_h - H) * 0.25))
+        top = 0
         bg = bg.crop((left, top, left + W, min(new_h, top + H)))
     else:
         bg = Image.new("RGBA", (W, H), (14, 16, 28, 255))
