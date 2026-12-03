@@ -732,7 +732,6 @@ def _prepare_base_photo(img_url, img_credit, W=1080, H=1350):
 
 def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
     W = canvas.width
-    # Górny pasek akcentu
     draw.rectangle([(0, 0), (W, 10)], fill=(*badge_rgb, 255))
 
     text_start_x = 64
@@ -746,7 +745,6 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
     pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
     draw.text((text_start_x + pitch_w + 10, 50), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
 
-    # Wskaźnik slajdów w prawym górnym rogu (np. 1 / 3 + kropki)
     dot_r = 7
     gap = 12
     total_w = total_slides * (dot_r * 2) + (total_slides - 1) * gap
@@ -805,8 +803,7 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
         d1.text((94, curr_y), line, font=font_hook, fill=(255, 255, 255, 255))
         curr_y += 76
 
-    # Pasek "PRZESUŃ W PRAWO ->"
-    d1.rounded_rectangle([(64, cta_y), (W - 64, cta_y + 68)], radius=18, fill=(*badge_rgb, 240))
+    d1.rounded_rectangle([(64, cta_y), (W - 64, cta_y + 68)], radius=18, fill=(*badge_rgb, 255))
     swipe_txt = "PRZESUŃ W PRAWO PO SZCZEGÓŁY  →"
     f_swipe = load_font_safe(25, bold=True)
     sw_w = d1.textbbox((0, 0), swipe_txt, font=f_swipe)[2]
@@ -822,7 +819,7 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
 
     # ==================== SLAJD 2: FAKTY (3 PUNKTY) ====================
     s2 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=14))
-    dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 218))
+    dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 224))
     s2 = Image.alpha_composite(s2, dark_layer)
     d2 = ImageDraw.Draw(s2)
 
@@ -845,23 +842,22 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
         d2.rounded_rectangle(
             [(64, card_y), (W - 64, card_y + card_h)],
             radius=22,
-            fill=(255, 255, 255, 18),
-            outline=(*badge_rgb, 140),
-            width=2
+            fill=(18, 20, 32, 245),
+            outline=(*badge_rgb, 210),
+            width=3
         )
-        # Kółko z numerem 01 / 02 / 03
         d2.rounded_rectangle([(90, card_y + 28), (156, card_y + 84)], radius=14, fill=(*badge_rgb, 255))
         d2.text((104, card_y + 39), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
 
         ty = card_y + 28
         for line in wrapped_f:
-            d2.text((182, ty), line, font=f_fact, fill=(242, 242, 250, 255))
+            d2.text((182, ty), line, font=f_fact, fill=(255, 255, 255, 255))
             ty += 38
 
         card_y += card_h + 28
 
     d2.text((64, H - 70), "PRZESUŃ DALEJ  →", font=load_font_safe(24, bold=True), fill=(*badge_rgb, 255))
-    d2.text((W - 260, H - 70), "PITCHZONE.PL", font=load_font_safe(24, bold=True), fill=(200, 200, 215, 230))
+    d2.text((W - 260, H - 70), "PITCHZONE.PL", font=load_font_safe(24, bold=True), fill=(215, 215, 230, 255))
 
     p2 = "slajd_2_fakty.png"
     s2.convert("RGB").save(p2, "PNG", optimize=True)
@@ -869,20 +865,19 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
 
     # ==================== SLAJD 3: PYTANIE DO KIBICÓW ====================
     s3 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=18))
-    dark_layer3 = Image.new("RGBA", (W, H), (8, 9, 15, 226))
+    dark_layer3 = Image.new("RGBA", (W, H), (8, 9, 15, 232))
     s3 = Image.alpha_composite(s3, dark_layer3)
     d3 = ImageDraw.Draw(s3)
 
     _draw_header_and_dots(s3, d3, badge_rgb, slide_idx=2)
 
-    # Centralna ramka z pytaniem
     box_top = 310
     box_bottom = 960
     d3.rounded_rectangle(
         [(64, box_top), (W - 64, box_bottom)],
         radius=30,
-        fill=(255, 255, 255, 16),
-        outline=(*badge_rgb, 220),
+        fill=(18, 20, 32, 245),
+        outline=(*badge_rgb, 230),
         width=3
     )
 
@@ -906,10 +901,9 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
     sub_q = "Napisz w komentarzu 👇  •  Zostaw follow po więcej!"
     f_subq = load_font_safe(26, bold=True)
     sqw = d3.textbbox((0, 0), sub_q, font=f_subq)[2]
-    d3.text(((W - sqw) // 2, box_bottom - 85), sub_q, font=f_subq, fill=(215, 215, 230, 255))
+    d3.text(((W - sqw) // 2, box_bottom - 85), sub_q, font=f_subq, fill=(225, 225, 240, 255))
 
-    # Dolny baner PITCHZONE.PL
-    d3.rounded_rectangle([(64, 1040), (W - 64, 1180)], radius=22, fill=(*badge_rgb, 245))
+    d3.rounded_rectangle([(64, 1040), (W - 64, 1180)], radius=22, fill=(*badge_rgb, 255))
     cta_main = "Pełny artykuł i tabele na PITCHZONE.PL"
     f_ctam = load_font_safe(30, bold=True)
     cmw = d3.textbbox((0, 0), cta_main, font=f_ctam)[2]
@@ -918,7 +912,7 @@ def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_c
     cta_sub = "Link w bio • Codzienne newsy ze świata piłki"
     f_ctas = load_font_safe(22, bold=False)
     csw = d3.textbbox((0, 0), cta_sub, font=f_ctas)[2]
-    d3.text(((W - csw) // 2, 1122), cta_sub, font=f_ctas, fill=(245, 245, 255, 235))
+    d3.text(((W - csw) // 2, 1122), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
 
     p3 = "slajd_3_dyskusja.png"
     s3.convert("RGB").save(p3, "PNG", optimize=True)
