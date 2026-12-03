@@ -194,6 +194,12 @@ def sanitize_url(raw_url):
             return m.group(1).strip()
     return u.replace("[", "").replace("]", "")
 
+def get_github_contents_api_url():
+    clean_repo = sanitize_url(GITHUB_REPO)
+    clean_repo = re.sub(r'^https?://(api\.)?github\.com/(repos/)?', '', clean_repo).strip("/")
+    clean_path = GITHUB_FILE_PATH.strip("/")
+    return f"https://api.github.com/repos/{clean_repo}/contents/{clean_path}"
+
 def strip_article_noise(text):
     if not text:
         return ""
@@ -255,7 +261,7 @@ def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
 def fetch_existing_titles_from_github():
     if not GH_TOKEN:
         return []
-    api_url = f"{BASE_PREFIX}api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = get_github_contents_api_url()
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -533,10 +539,6 @@ def is_valid_photo_url(url):
     return any(ext in lower for ext in [".jpg", ".jpeg", ".png"])
 
 def _score_commons_candidate(title, meta_date, width, height, club_hint=""):
-    """
-    Ocenia kandydatów z Wikimedia Commons tak, aby wygrywały AKTUALNE zdjęcia (2024-2026)
-    z obecnym klubem piłkarza, a stare zdjęcia z 2018 roku spadały na sam dół.
-    """
     score = 0
     combined = f"{title} {meta_date}".lower()
 
@@ -831,10 +833,6 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
         draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color)
 
 def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
-    """
-    Generuje 3 klatki bazowe (1080x1920) z pełniejszym wypełnieniem przestrzeni na 2. i 3. slajdzie,
-    pozostawiając dolne ~360 px wolne na dynamiczne żółto-czarne napisy w stylu TikToka.
-    """
     W, H = 1080, 1920
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = (badge_text or "NEWS").upper()
@@ -884,7 +882,7 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     s1.convert("RGB").save(p1, "PNG", optimize=True)
     output_paths.append(p1)
 
-    # ==================== SLAJD 2: FAKTY (PEŁNIEJSZE, WIĘKSZE KARTY) ====================
+    # ==================== SLAJD 2: FAKTY ====================
     s2 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=16))
     dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 226))
     s2 = Image.alpha_composite(s2, dark_layer)
@@ -930,7 +928,7 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     s2.convert("RGB").save(p2, "PNG", optimize=True)
     output_paths.append(p2)
 
-    # ==================== SLAJD 3: PYTANIE DO KIBICÓW (PEŁNIEJSZY UKŁAD) ====================
+    # ==================== SLAJD 3: PYTANIE DO KIBICÓW ====================
     s3 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=18))
     dark_layer3 = Image.new("RGBA", (W, H), (8, 9, 15, 232))
     s3 = Image.alpha_composite(s3, dark_layer3)
@@ -1002,13 +1000,6 @@ def _format_ass_timestamp(seconds):
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
 def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass"):
-    """
-    Tworzy napisy w stylu TikTok / CapCut (.ass):
-    - Krótkie, dynamiczne 2-3 wyrazowe paczki słów
-    - Duża, masywna czcionka DejaVu Sans Bold
-    - Jaskrawy żółto-złoty kolor (#FFE600 -> &H0000E6FF w BGR) z grubym czarnym obrysem i cieniem
-    - Umieszczone w dolnej strefie (MarginV=195 w rozdzielczości 1080x1920), idealnie pod kartami!
-    """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -1096,9 +1087,6 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     await communicate.save(audio_path)
 
 def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    """
-    Generuje dynamiczne wideo 30 FPS z męskim lektorem + żółto-czarnymi napisami na dole.
-    """
     if not slide_paths or len(slide_paths) < 3:
         return None
 
@@ -1208,42 +1196,11 @@ def fetch_source_facts(url, fallback_summary):
     return clean_html(fallback_summary)
 
 def get_available_flash_models():
-    fallback_models = ["gemini-flash-latest", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-pro"]
     if not GEMINI_API_KEY:
         print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
-    excluded_words = ("image", "tts", "audio", "vision", "embedding", "robotics", "computer-use", "exp")
-    try:
-        list_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
-        req = urllib.request.Request(list_url)
-        with urllib.request.urlopen(req, timeout=10) as res:
-            data = json.loads(res.read().decode('utf-8'))
-            found = []
-            for m in data.get("models", []):
-                name = m.get("name", "").replace("models/", "")
-                methods = m.get("supportedGenerationMethods", [])
-                if (
-                    "generateContent" in methods
-                    and "gemini" in name
-                    and not any(bad in name.lower() for bad in excluded_words)
-                ):
-                    found.append(name)
-            if found:
-                def model_priority(m_name):
-                    if "flash-latest" in m_name:
-                        return (0, m_name)
-                    if "2.0-flash" in m_name and "lite" not in m_name:
-                        return (1, m_name)
-                    if "flash" in m_name:
-                        return (2, m_name)
-                    return (3, m_name)
-
-                found.sort(key=model_priority)
-                print(f"Dostępne modele tekstowe Gemini: {found[:6]}")
-                return found[:6]
-    except Exception as e:
-        print(f"Nie udało się pobrać listy modeli Gemini: {e}")
-    return fallback_models
+    # Używamy tylko sprawdzonych, stabilnych modeli tekstowych (bez wyłączonych wersji i bez spamu 429)
+    return ["gemini-2.0-flash", "gemini-flash-latest"]
 
 def generate_smart_hashtags(pl_title, badge_text):
     tags = []
@@ -1323,48 +1280,44 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
         for model_name in models_list:
             api_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-            for attempt in range(2):
-                try:
-                    req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
-                    with urllib.request.urlopen(req, timeout=30) as res:
-                        data = json.loads(res.read().decode('utf-8'))
-                        raw_reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                        raw_reply = re.sub(r'^```json\s*|\s*```$', '', raw_reply, flags=re.IGNORECASE).strip()
-                        parsed = json.loads(raw_reply)
+            try:
+                req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
+                with urllib.request.urlopen(req, timeout=25) as res:
+                    data = json.loads(res.read().decode('utf-8'))
+                    raw_reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    raw_reply = re.sub(r'^```json\s*|\s*```$', '', raw_reply, flags=re.IGNORECASE).strip()
+                    parsed = json.loads(raw_reply)
 
-                        pl_title = strip_article_noise(parsed.get("title", ""))
-                        pl_summary = strip_article_noise(parsed.get("summary", ""))
-                        paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
-                        carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title
-                        carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
-                        carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
-                        voiceover_script = strip_article_noise(parsed.get("voiceover_script", ""))
-                        social_post = (parsed.get("social_post") or "").strip()
-                        people_list = parsed.get("people", [])
-                        if isinstance(people_list, str):
-                            people_list = [people_list] if people_list else []
-                        topic_name = parsed.get("topic", "")
+                    pl_title = strip_article_noise(parsed.get("title", ""))
+                    pl_summary = strip_article_noise(parsed.get("summary", ""))
+                    paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
+                    carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title
+                    carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
+                    carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
+                    voiceover_script = strip_article_noise(parsed.get("voiceover_script", ""))
+                    social_post = (parsed.get("social_post") or "").strip()
+                    people_list = parsed.get("people", [])
+                    if isinstance(people_list, str):
+                        people_list = [people_list] if people_list else []
+                    topic_name = parsed.get("topic", "")
 
-                        if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
-                            html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
-                            if len(carousel_facts) < 3:
-                                carousel_facts = (paragraphs + [pl_summary])[:3]
-                            if not voiceover_script:
-                                voiceover_script = f"{carousel_hook}. {' '.join(carousel_facts[:2])} {carousel_question}"
-                            print(f"SUKCES Gemini ({model_name}): {pl_title}")
-                            return (
-                                pl_title, pl_summary, html_body, social_post,
-                                people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
-                            )
-                except urllib.error.HTTPError as he:
-                    print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
-                    if he.code in (429, 503) and attempt == 0:
-                        time.sleep(6)
-                        continue
-                    break
-                except Exception as e:
-                    print(f"Błąd Gemini ({model_name}): {e}")
-                    break
+                    if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
+                        html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
+                        if len(carousel_facts) < 3:
+                            carousel_facts = (paragraphs + [pl_summary])[:3]
+                        if not voiceover_script:
+                            voiceover_script = f"{carousel_hook}. {' '.join(carousel_facts[:2])} {carousel_question}"
+                        print(f"SUKCES Gemini ({model_name}): {pl_title}")
+                        return (
+                            pl_title, pl_summary, html_body, social_post,
+                            people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
+                        )
+            except urllib.error.HTTPError as he:
+                print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
+                if he.code == 429:
+                    time.sleep(4)
+            except Exception as e:
+                print(f"Błąd Gemini ({model_name}): {e}")
 
     print(f"Używam awaryjnego tłumaczenia PL dla: {orig_title}")
     pl_title = strip_article_noise(translate_chunk_to_pl(orig_title))
@@ -1488,7 +1441,7 @@ def push_news_to_website(new_articles):
     if not GH_TOKEN or not new_articles:
         return
 
-    api_url = f"{BASE_PREFIX}[api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    api_url = get_github_contents_api_url()
     headers = {
         "Authorization": f"token {GH_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -1497,7 +1450,7 @@ def push_news_to_website(new_articles):
 
     try:
         req = urllib.request.Request(api_url, headers=headers)
-        with urllib.request.urlopen(req) as res:
+        with urllib.request.urlopen(req, timeout=15) as res:
             file_data = json.loads(res.read().decode('utf-8'))
             sha = file_data["sha"]
             existing_news = json.loads(base64.b64decode(file_data["content"]).decode('utf-8'))
@@ -1516,9 +1469,10 @@ def push_news_to_website(new_articles):
         }).encode('utf-8')
 
         put_req = urllib.request.Request(api_url, data=payload, headers=headers, method="PUT")
-        urllib.request.urlopen(put_req)
+        with urllib.request.urlopen(put_req, timeout=15) as put_res:
+            print(f"SUKCES zapisu news.json na GitHub (HTTP {put_res.status}): dodano {len(new_articles)} art.")
     except Exception as e:
-        print(f"Błąd zapisu news.json na GitHub: {e}")
+        print(f"Błąd zapisu news.json na GitHub ({api_url}): {e}")
 
 def check_news():
     sent_links = load_sent_news()
@@ -1558,7 +1512,7 @@ def check_news():
                             continue
 
                         if new_sent_count > 0:
-                            time.sleep(3)
+                            time.sleep(4)
 
                         source_context = fetch_source_facts(link, rss_summary)
                         (
