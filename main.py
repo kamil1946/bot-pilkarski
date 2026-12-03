@@ -13,9 +13,7 @@ import textwrap
 import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont
-import numpy as np
-import imageio.v2 as imageio
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 SCHEME = "https"
 SEP = "://"
@@ -646,7 +644,7 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR KART GRAFICZNYCH (1080x1350) + WIDEO MP4 (1080x1920) =================
+# ================= GENERATOR 3-SLAJDOWEJ KARUZELI (1080x1350) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -702,10 +700,7 @@ def fit_summary_cleanly(summary_text, max_chars=155):
     trimmed = clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:-")
     return trimmed + "..." if trimmed else ""
 
-def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code, title, summary, output_path="social_card.png"):
-    W, H = 1080, 1350
-    canvas = Image.new("RGBA", (W, H), (10, 10, 14, 255))
-
+def _prepare_base_photo(img_url, img_credit, W=1080, H=1350):
     bg = None
     actual_credit = img_credit or "Unsplash (CC0)"
     for candidate_url, candidate_credit in [(img_url, actual_credit), (FALLBACK_IMAGES[0], "Unsplash (CC0)")]:
@@ -730,240 +725,206 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
         left = max(0, (new_w - W) // 2)
         top = max(0, int((new_h - H) * 0.25))
         bg = bg.crop((left, top, left + W, min(new_h, top + H)))
-        canvas.paste(bg, (0, 0))
+    else:
+        bg = Image.new("RGBA", (W, H), (14, 16, 28, 255))
 
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw_ov = ImageDraw.Draw(overlay)
+    return bg, actual_credit
 
-    for y in range(210):
-        alpha = int(195 * (1 - y / 210))
-        draw_ov.line([(0, y), (W, y)], fill=(6, 6, 10, alpha))
-
-    grad_start = 520
-    grad_end = 1140
-    for y in range(grad_start, H):
-        if y < grad_end:
-            ratio = (y - grad_start) / (grad_end - grad_start)
-            alpha = int(242 * (ratio ** 1.45))
-        else:
-            alpha = 242
-        draw_ov.line([(0, y), (W, y)], fill=(8, 8, 12, alpha))
-
-    canvas = Image.alpha_composite(canvas, overlay)
-    draw = ImageDraw.Draw(canvas)
+def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
+    W = canvas.width
+    # Górny pasek akcentu
+    draw.rectangle([(0, 0), (W, 10)], fill=(*badge_rgb, 255))
 
     text_start_x = 64
-    logo_img = load_white_logo(target_height=46)
+    logo_img = load_white_logo(target_height=42)
     if logo_img:
-        canvas.paste(logo_img, (64, 52), logo_img)
-        text_start_x = 64 + logo_img.width + 16
+        canvas.paste(logo_img, (64, 48), logo_img)
+        text_start_x = 64 + logo_img.width + 14
 
-    font_brand = load_font_safe(38, bold=True)
-    draw.text((text_start_x, 54), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
+    font_brand = load_font_safe(36, bold=True)
+    draw.text((text_start_x, 50), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
     pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
-    draw.text((text_start_x + pitch_w + 10, 54), "ZONE", font=font_brand, fill=(168, 85, 247, 255))
+    draw.text((text_start_x + pitch_w + 10, 50), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
 
-    clean_sum = fit_summary_cleanly(summary, max_chars=145)
-    font_summary = load_font_safe(26, bold=False)
-    wrapped_sum = textwrap.wrap(clean_sum, width=52)[:2] if clean_sum else []
+    # Wskaźnik slajdów w prawym górnym rogu (np. 1 / 3 + kropki)
+    dot_r = 7
+    gap = 12
+    total_w = total_slides * (dot_r * 2) + (total_slides - 1) * gap
+    start_x = W - 64 - total_w
+    cy = 70
+    for i in range(total_slides):
+        cx = start_x + i * (dot_r * 2 + gap) + dot_r
+        color = (*badge_rgb, 255) if i == slide_idx else (255, 255, 255, 85)
+        draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color)
 
-    font_title = load_font_safe(54, bold=True)
-    wrapped_title = textwrap.wrap(title, width=26)[:4]
-
-    footer_y = H - 82
-    sum_height = len(wrapped_sum) * 36 + (16 if wrapped_sum else 0)
-    title_height = len(wrapped_title) * 66
-    badge_height = 46
-
-    block_bottom = footer_y - 34
-    sum_top = block_bottom - sum_height
-    title_top = sum_top - title_height - 14
-    badge_top = title_top - badge_height - 22
-
-    badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
-    badge_label = badge_text.upper()
-    font_badge = load_font_safe(22, bold=True)
-    b_box = draw.textbbox((0, 0), badge_label, font=font_badge)
-    b_w = (b_box[2] - b_box[0]) + 42
-    draw.rounded_rectangle([(64, badge_top), (64 + b_w, badge_top + badge_height)], radius=12, fill=(*badge_rgb, 255))
-    draw.text((85, badge_top + 10), badge_label, font=font_badge, fill=(255, 255, 255, 255))
-
-    draw.rectangle([(64, title_top + 6), (72, block_bottom - 6)], fill=(168, 85, 247, 255))
-
-    curr_y = title_top
-    for line in wrapped_title:
-        draw.text((92, curr_y), line, font=font_title, fill=(255, 255, 255, 255))
-        curr_y += 66
-
-    if wrapped_sum:
-        curr_y = sum_top
-        for line in wrapped_sum:
-            draw.text((92, curr_y), line, font=font_summary, fill=(215, 215, 228, 255))
-            curr_y += 36
-
-    draw.line([(64, footer_y - 16), (W - 64, footer_y - 16)], fill=(255, 255, 255, 45), width=2)
-    draw.text((64, footer_y), "PITCHZONE.PL", font=load_font_safe(22, bold=True), fill=(192, 132, 252, 255))
-
-    credit_short = (actual_credit or "Unsplash")[:36]
-    right_footer = f"Źródło: {source_name}  •  Foto: {credit_short}"
-    rf_font = load_font_safe(17, bold=False)
-    rf_w = draw.textbbox((0, 0), right_footer, font=rf_font)[2]
-    draw.text((W - 64 - rf_w, footer_y + 3), right_footer, font=rf_font, fill=(175, 175, 190, 255))
-
-    canvas.convert("RGB").save(output_path, "PNG", optimize=True)
-    return output_path
-
-def generate_social_video(img_url, img_credit, source_name, badge_text, cat_code, title, summary, output_path="social_tiktok.mp4", duration_sec=7, fps=30):
+def generate_tiktok_carousel(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
     """
-    Generuje pionowe wideo MP4 (1080x1920, H.264) z płynnym zbliżeniem zdjęcia (efekt Ken Burns)
-    oraz statyczną nakładką graficzną PITCH ZONE gotową na TikToka i Instagram Reels.
+    Generuje 3-slajdową karuzelę (1080x1350):
+    1. slajd_1_hook.png     - Zdjęcie + mocny nagłówek (Hook) + zachęta do przesunięcia
+    2. slajd_2_fakty.png    - 3 konkretne punkty z newsa na przyciemnionym tle
+    3. slajd_3_dyskusja.png - Prowokacyjne pytanie do kibiców pod komentarze + CTA
     """
-    W, H = 1080, 1920
-    total_frames = duration_sec * fps
-
-    bg = None
-    actual_credit = img_credit or "Unsplash (CC0)"
-    for candidate_url, candidate_credit in [(img_url, actual_credit), (FALLBACK_IMAGES[0], "Unsplash (CC0)")]:
-        try:
-            bg = download_image_rgba(candidate_url).convert("RGB")
-            actual_credit = candidate_credit
-            break
-        except Exception as e:
-            print(f"[VIDEO] Próba pobrania tła ({candidate_url}) nieudana: {e}")
-
-    if bg is None:
-        bg = Image.new("RGB", (1400, 2400), (14, 16, 28))
-
-    # Skalowanie bazowe z 16% zapasem na płynny zoom bez utraty ostrości
-    base_scale = max((W * 1.16) / max(1, bg.width), (H * 1.16) / max(1, bg.height))
-    scaled_w = int(bg.width * base_scale)
-    scaled_h = int(bg.height * base_scale)
-    base_photo = bg.resize((scaled_w, scaled_h), Image.Resampling.LANCZOS)
-
-    # Przezroczysta warstwa interfejsu renderowana raz
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-
+    W, H = 1080, 1350
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
-
-    for y in range(280):
-        alpha = int(200 * (1 - y / 280))
-        draw.line([(0, y), (W, y)], fill=(6, 6, 10, alpha))
-
-    grad_start = 820
-    grad_end = 1580
-    for y in range(grad_start, H):
-        if y < grad_end:
-            ratio = (y - grad_start) / (grad_end - grad_start)
-            alpha = int(245 * (ratio ** 1.3))
-        else:
-            alpha = 245
-        draw.line([(0, y), (W, y)], fill=(8, 8, 12, alpha))
-
-    draw.rectangle([(0, 0), (W, 14)], fill=(*badge_rgb, 255))
-
-    text_start_x = 64
-    logo_img = load_white_logo(target_height=48)
-    if logo_img:
-        overlay.paste(logo_img, (64, 62), logo_img)
-        text_start_x = 64 + logo_img.width + 16
-
-    font_brand = load_font_safe(40, bold=True)
-    draw.text((text_start_x, 64), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
-    pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
-    draw.text((text_start_x + pitch_w + 10, 64), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
-    draw.text((text_start_x, 114), "SERWIS PIŁKARSKI • LIVE", font=load_font_safe(20, bold=True), fill=(205, 205, 220, 235))
-
-    clean_sum = fit_summary_cleanly(summary, max_chars=150)
-    font_summary = load_font_safe(28, bold=False)
-    wrapped_sum = textwrap.wrap(clean_sum, width=48)[:2] if clean_sum else []
-
-    font_title = load_font_safe(62, bold=True)
-    wrapped_title = textwrap.wrap(title, width=23)[:4]
-
-    footer_y = H - 150
-    cta_y = footer_y - 88
-    sum_height = len(wrapped_sum) * 40 + (18 if wrapped_sum else 0)
-    title_height = len(wrapped_title) * 76
-    badge_height = 50
-
-    block_bottom = cta_y - 34
-    sum_top = block_bottom - sum_height
-    title_top = sum_top - title_height - 18
-    badge_top = title_top - badge_height - 26
-
     badge_label = (badge_text or "NEWS").upper()
+    base_bg, actual_credit = _prepare_base_photo(img_url, img_credit, W, H)
+
+    output_paths = []
+
+    # ==================== SLAJD 1: HOOK ====================
+    s1 = base_bg.copy()
+    ov1 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d_ov1 = ImageDraw.Draw(ov1)
+    for y in range(220):
+        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(190 * (1 - y / 220))))
+    for y in range(540, H):
+        ratio = min(1.0, (y - 540) / 620)
+        d_ov1.line([(0, y), (W, y)], fill=(8, 8, 12, int(246 * (ratio ** 1.35))))
+    s1 = Image.alpha_composite(s1, ov1)
+    d1 = ImageDraw.Draw(s1)
+
+    _draw_header_and_dots(s1, d1, badge_rgb, slide_idx=0)
+
+    font_hook = load_font_safe(62, bold=True)
+    wrapped_hook = textwrap.wrap(hook_title, width=22)[:4]
+    hook_h = len(wrapped_hook) * 76
+    cta_y = H - 155
+    hook_top = cta_y - 44 - hook_h
+    badge_top = hook_top - 72
+
     font_badge = load_font_safe(24, bold=True)
-    b_box = draw.textbbox((0, 0), badge_label, font=font_badge)
+    b_box = d1.textbbox((0, 0), badge_label, font=font_badge)
     b_w = (b_box[2] - b_box[0]) + 44
-    draw.rounded_rectangle([(64, badge_top), (64 + b_w, badge_top + badge_height)], radius=14, fill=(*badge_rgb, 255))
-    draw.text((86, badge_top + 11), badge_label, font=font_badge, fill=(255, 255, 255, 255))
+    d1.rounded_rectangle([(64, badge_top), (64 + b_w, badge_top + 48)], radius=12, fill=(*badge_rgb, 255))
+    d1.text((86, badge_top + 10), badge_label, font=font_badge, fill=(255, 255, 255, 255))
 
-    draw.rectangle([(64, title_top + 6), (72, block_bottom - 6)], fill=(*badge_rgb, 255))
-
-    curr_y = title_top
-    for line in wrapped_title:
-        draw.text((94, curr_y + 3), line, font=font_title, fill=(0, 0, 0, 190))
-        draw.text((92, curr_y), line, font=font_title, fill=(255, 255, 255, 255))
+    d1.rectangle([(64, hook_top + 8), (74, hook_top + hook_h - 8)], fill=(*badge_rgb, 255))
+    curr_y = hook_top
+    for line in wrapped_hook:
+        d1.text((96, curr_y + 3), line, font=font_hook, fill=(0, 0, 0, 190))
+        d1.text((94, curr_y), line, font=font_hook, fill=(255, 255, 255, 255))
         curr_y += 76
 
-    if wrapped_sum:
-        curr_y = sum_top
-        for line in wrapped_sum:
-            draw.text((92, curr_y), line, font=font_summary, fill=(220, 220, 232, 255))
-            curr_y += 40
+    # Pasek "PRZESUŃ W PRAWO ->"
+    d1.rounded_rectangle([(64, cta_y), (W - 64, cta_y + 68)], radius=18, fill=(*badge_rgb, 240))
+    swipe_txt = "PRZESUŃ W PRAWO PO SZCZEGÓŁY  →"
+    f_swipe = load_font_safe(25, bold=True)
+    sw_w = d1.textbbox((0, 0), swipe_txt, font=f_swipe)[2]
+    d1.text(((W - sw_w) // 2, cta_y + 19), swipe_txt, font=f_swipe, fill=(255, 255, 255, 255))
 
-    draw.rounded_rectangle(
-        [(64, cta_y), (W - 64, cta_y + 62)],
-        radius=16,
-        fill=(255, 255, 255, 26),
-        outline=(*badge_rgb, 210),
-        width=2
+    credit_short = (actual_credit or "Unsplash")[:36]
+    rf_font = load_font_safe(17, bold=False)
+    d1.text((64, H - 56), f"Źródło: {source_name}  •  Foto: {credit_short}", font=rf_font, fill=(180, 180, 195, 230))
+
+    p1 = "slajd_1_hook.png"
+    s1.convert("RGB").save(p1, "PNG", optimize=True)
+    output_paths.append(p1)
+
+    # ==================== SLAJD 2: FAKTY (3 PUNKTY) ====================
+    s2 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=14))
+    dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 218))
+    s2 = Image.alpha_composite(s2, dark_layer)
+    d2 = ImageDraw.Draw(s2)
+
+    _draw_header_and_dots(s2, d2, badge_rgb, slide_idx=1)
+
+    d2.text((64, 155), "CO MUSISZ WIEDZIEĆ:", font=load_font_safe(24, bold=True), fill=(*badge_rgb, 255))
+    d2.text((64, 192), "Najważniejsze fakty", font=load_font_safe(48, bold=True), fill=(255, 255, 255, 255))
+
+    clean_facts = [strip_article_noise(f) for f in (facts_list or []) if strip_article_noise(f)][:3]
+    while len(clean_facts) < 3:
+        clean_facts.append("Szczegóły oraz pełna analiza sytuacji dostępne na portalu PITCHZONE.PL.")
+
+    f_num = load_font_safe(30, bold=True)
+    f_fact = load_font_safe(28, bold=False)
+    card_y = 285
+
+    for idx, fact in enumerate(clean_facts):
+        wrapped_f = textwrap.wrap(fact, width=42)[:4]
+        card_h = max(195, 58 + len(wrapped_f) * 38)
+        d2.rounded_rectangle(
+            [(64, card_y), (W - 64, card_y + card_h)],
+            radius=22,
+            fill=(255, 255, 255, 18),
+            outline=(*badge_rgb, 140),
+            width=2
+        )
+        # Kółko z numerem 01 / 02 / 03
+        d2.rounded_rectangle([(90, card_y + 28), (156, card_y + 84)], radius=14, fill=(*badge_rgb, 255))
+        d2.text((104, card_y + 39), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
+
+        ty = card_y + 28
+        for line in wrapped_f:
+            d2.text((182, ty), line, font=f_fact, fill=(242, 242, 250, 255))
+            ty += 38
+
+        card_y += card_h + 28
+
+    d2.text((64, H - 70), "PRZESUŃ DALEJ  →", font=load_font_safe(24, bold=True), fill=(*badge_rgb, 255))
+    d2.text((W - 260, H - 70), "PITCHZONE.PL", font=load_font_safe(24, bold=True), fill=(200, 200, 215, 230))
+
+    p2 = "slajd_2_fakty.png"
+    s2.convert("RGB").save(p2, "PNG", optimize=True)
+    output_paths.append(p2)
+
+    # ==================== SLAJD 3: PYTANIE DO KIBICÓW ====================
+    s3 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=18))
+    dark_layer3 = Image.new("RGBA", (W, H), (8, 9, 15, 226))
+    s3 = Image.alpha_composite(s3, dark_layer3)
+    d3 = ImageDraw.Draw(s3)
+
+    _draw_header_and_dots(s3, d3, badge_rgb, slide_idx=2)
+
+    # Centralna ramka z pytaniem
+    box_top = 310
+    box_bottom = 960
+    d3.rounded_rectangle(
+        [(64, box_top), (W - 64, box_bottom)],
+        radius=30,
+        fill=(255, 255, 255, 16),
+        outline=(*badge_rgb, 220),
+        width=3
     )
-    draw.text((90, cta_y + 16), "Cały artykuł i tabele na PITCHZONE.PL", font=load_font_safe(26, bold=True), fill=(245, 245, 255, 255))
 
-    draw.line([(64, footer_y - 16), (W - 64, footer_y - 16)], fill=(255, 255, 255, 45), width=2)
-    draw.text((64, footer_y), "PITCHZONE.PL", font=load_font_safe(23, bold=True), fill=(192, 132, 252, 255))
+    tag_txt = "TWOJA OPINIA"
+    f_tag = load_font_safe(24, bold=True)
+    tw = d3.textbbox((0, 0), tag_txt, font=f_tag)[2]
+    d3.rounded_rectangle([((W - tw - 48) // 2, box_top + 48), ((W + tw + 48) // 2, box_top + 96)], radius=14, fill=(*badge_rgb, 255))
+    d3.text(((W - tw) // 2, box_top + 59), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
 
-    credit_short = (actual_credit or "Unsplash")[:32]
-    right_footer = f"Źródło: {source_name}  •  Foto: {credit_short}"
-    rf_font = load_font_safe(18, bold=False)
-    rf_w = draw.textbbox((0, 0), right_footer, font=rf_font)[2]
-    draw.text((W - 64 - rf_w, footer_y + 3), right_footer, font=rf_font, fill=(180, 180, 195, 255))
+    q_clean = strip_article_noise(question_text) or "Co sądzicie o tej sytuacji? Dajcie znać w komentarzu!"
+    f_q = load_font_safe(50, bold=True)
+    wrapped_q = textwrap.wrap(q_clean, width=24)[:5]
+    q_total_h = len(wrapped_q) * 64
+    qy = box_top + 135 + max(0, (360 - q_total_h) // 2)
 
-    writer = imageio.get_writer(
-        output_path,
-        fps=fps,
-        codec="libx264",
-        quality=7,
-        pixelformat="yuv420p",
-        macro_block_size=16,
-    )
+    for line in wrapped_q:
+        lw = d3.textbbox((0, 0), line, font=f_q)[2]
+        d3.text(((W - lw) // 2, qy), line, font=f_q, fill=(255, 255, 255, 255))
+        qy += 64
 
-    try:
-        for frame_idx in range(total_frames):
-            t = frame_idx / max(1, total_frames - 1)
-            smooth_t = t * t * (3 - 2 * t)
-            zoom = 1.0 + 0.12 * smooth_t
+    sub_q = "Napisz w komentarzu 👇  •  Zostaw follow po więcej!"
+    f_subq = load_font_safe(26, bold=True)
+    sqw = d3.textbbox((0, 0), sub_q, font=f_subq)[2]
+    d3.text(((W - sqw) // 2, box_bottom - 85), sub_q, font=f_subq, fill=(215, 215, 230, 255))
 
-            crop_w = int(W / zoom)
-            crop_h = int(H / zoom)
+    # Dolny baner PITCHZONE.PL
+    d3.rounded_rectangle([(64, 1040), (W - 64, 1180)], radius=22, fill=(*badge_rgb, 245))
+    cta_main = "Pełny artykuł i tabele na PITCHZONE.PL"
+    f_ctam = load_font_safe(30, bold=True)
+    cmw = d3.textbbox((0, 0), cta_main, font=f_ctam)[2]
+    d3.text(((W - cmw) // 2, 1072), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
 
-            cx = scaled_w // 2
-            cy = int(scaled_h * 0.42)
+    cta_sub = "Link w bio • Codzienne newsy ze świata piłki"
+    f_ctas = load_font_safe(22, bold=False)
+    csw = d3.textbbox((0, 0), cta_sub, font=f_ctas)[2]
+    d3.text(((W - csw) // 2, 1122), cta_sub, font=f_ctas, fill=(245, 245, 255, 235))
 
-            left = max(0, min(scaled_w - crop_w, cx - crop_w // 2))
-            top = max(0, min(scaled_h - crop_h, cy - crop_h // 2))
+    p3 = "slajd_3_dyskusja.png"
+    s3.convert("RGB").save(p3, "PNG", optimize=True)
+    output_paths.append(p3)
 
-            cropped = base_photo.crop((left, top, left + crop_w, top + crop_h))
-            frame_bg = cropped.resize((W, H), Image.Resampling.BILINEAR).convert("RGBA")
-
-            composed = Image.alpha_composite(frame_bg, overlay).convert("RGB")
-            writer.append_data(np.array(composed))
-    finally:
-        writer.close()
-
-    return output_path
+    return output_paths
 
 def fetch_source_facts(url, fallback_summary):
     try:
@@ -1087,17 +1048,20 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     if GEMINI_API_KEY and models_list:
         prompt = (
             f"Jesteś redaktorem polskiego portalu piłkarskiego PITCH ZONE.\n"
-            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami oraz gotowy post na media społecznościowe (X / Instagram / TikTok).\n\n"
+            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami oraz treści pod 3-slajdową karuzelę na TikToka/Instagrama.\n\n"
             f"Wymagania:\n"
             f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co dokładnie powiedział trener).\n"
-            f"2. Całość (title, summary, paragraphs, social_post) MUSI być w 100% po polsku.\n"
-            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z sześcioma polami:\n"
-            f'- "title": dynamiczny nagłówek po polsku (max 75 znaków)\n'
-            f'- "summary": pełne, zrozumiałe 1-2 zdania po polsku z głównym faktem (max 150 znaków, pełne zdania bez urywania)\n'
+            f"2. Całość MUSI być w 100% po polsku.\n"
+            f"3. Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z dziewięcioma polami:\n"
+            f'- "title": dynamiczny nagłówek na stronę po polsku (max 75 znaków)\n'
+            f'- "summary": pełne 1-2 zdania po polsku z głównym faktem (max 150 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
-            f'- "social_post": gotowy, angażujący wpis na X/Instagram po polsku (max 230 znaków) — 2 konkretne zdania o tym co się stało + krótkie pytanie do kibiców + 4 trafne hashtagi (zawsze dodaj #PitchZone)\n'
-            f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej (np. ["Jose Mourinho", "Jude Bellingham"])\n'
-            f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu (np. "Real Madrid CF", "Santiago Bernabéu Stadium")\n\n'
+            f'- "carousel_hook": krótki, intrygujący nagłówek na 1. slajd karuzeli (max 58 znaków — wzbudzający ciekawość, bez zdradzania całej puenty)\n'
+            f'- "carousel_facts": lista 3 krótkich, konkretnych punktów-faktów na 2. slajd karuzeli (każdy punkt max 115 znaków)\n'
+            f'- "carousel_question": angażujące, prowokujące pytanie do kibiców na 3. slajd karuzeli (max 95 znaków, np. "Dobra decyzja trenera czy wielki błąd?")\n'
+            f'- "social_post": gotowy wpis na X/TikTok po polsku (max 230 znaków) — 2 konkretne zdania + krótkie pytanie + 4 trafne hashtagi (zawsze dodaj #PitchZone)\n'
+            f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
+            f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
             f"Treść artykułu źródłowego:\n{cleaned_source_text[:3500]}"
         )
@@ -1121,6 +1085,9 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         pl_title = strip_article_noise(parsed.get("title", ""))
                         pl_summary = strip_article_noise(parsed.get("summary", ""))
                         paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
+                        carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title
+                        carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
+                        carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
                         social_post = (parsed.get("social_post") or "").strip()
                         people_list = parsed.get("people", [])
                         if isinstance(people_list, str):
@@ -1129,8 +1096,13 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
                         if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
                             html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
+                            if len(carousel_facts) < 3:
+                                carousel_facts = (paragraphs + [pl_summary])[:3]
                             print(f"SUKCES Gemini ({model_name}): {pl_title}")
-                            return pl_title, pl_summary, html_body, social_post, people_list, topic_name
+                            return (
+                                pl_title, pl_summary, html_body, social_post,
+                                people_list, topic_name, carousel_hook, carousel_facts, carousel_question
+                            )
                 except urllib.error.HTTPError as he:
                     print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
                     if he.code in (429, 503) and attempt == 0:
@@ -1151,12 +1123,17 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if len(s.strip()) > 20]
     pl_summary = fit_summary_cleanly(" ".join(sentences[:2]), max_chars=155) if sentences else fit_summary_cleanly(pl_full, max_chars=155)
     html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_full}</p>"
+    fallback_facts = [fit_summary_cleanly(s, max_chars=115) for s in sentences[:3]]
 
     entities = extract_english_entities(f"{orig_title} {pl_title}")
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
-    return pl_title, pl_summary, html_body, "", entities[:3], guess_topic
+    return (
+        pl_title, pl_summary, html_body, "",
+        entities[:3], guess_topic, pl_title, fallback_facts,
+        "Co sądzicie o tej sytuacji? Piszcie w komentarzach!"
+    )
 
-def send_to_discord_with_media(title, summary, portal_link, source, card_path, video_path=None, social_post=""):
+def send_to_discord_with_carousel(title, summary, portal_link, source, slide_paths, social_post=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
         print("BŁĄD DISCORD: Brak poprawnego adresu DISCORD_WEBHOOK w Secrets!")
         return
@@ -1165,7 +1142,6 @@ def send_to_discord_with_media(title, summary, portal_link, source, card_path, v
     if "#pitchzone" not in ready_social.lower():
         ready_social = f"{ready_social}\n\n#PitchZone #PiłkaNożna".strip()
 
-    # Osobny opis na TikTok / IG bez surowego linku https:// (żeby algorytm nie ucinał zasięgów)
     tiktok_social = re.sub(r'https?://\S+', '', ready_social).strip()
     tiktok_social = f"{tiktok_social}\n\n📲 Cały artykuł i tabele na PITCHZONE.PL (link w bio)"
 
@@ -1174,7 +1150,7 @@ def send_to_discord_with_media(title, summary, portal_link, source, card_path, v
         f"🔗 Link do artykułu: {portal_link}\n\n"
         f"🐦 **Gotowy wpis na X (z linkiem):**\n"
         f"```\n{ready_social}\n\n🔗 {portal_link}\n```\n"
-        f"🎵 **Gotowy opis na TikTok / IG Reels (bez linku — pod zasięgi):**\n"
+        f"🎠 **Gotowy opis na TikTok / IG Karuzela (bez linku — pod zasięgi):**\n"
         f"```\n{tiktok_social}\n```"
     )
 
@@ -1182,12 +1158,10 @@ def send_to_discord_with_media(title, summary, portal_link, source, card_path, v
         content_text = content_text[:1940] + "\n```"
 
     attachments = []
-    if card_path and os.path.exists(card_path):
-        with open(card_path, "rb") as f:
-            attachments.append(("file1", "pitchzone_card.png", "image/png", f.read()))
-    if video_path and os.path.exists(video_path):
-        with open(video_path, "rb") as f:
-            attachments.append(("file2", "pitchzone_tiktok.mp4", "video/mp4", f.read()))
+    for idx, p in enumerate(slide_paths or []):
+        if p and os.path.exists(p):
+            with open(p, "rb") as f:
+                attachments.append((f"file{idx+1}", os.path.basename(p), "image/png", f.read()))
 
     if attachments:
         boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
@@ -1222,14 +1196,14 @@ def send_to_discord_with_media(title, summary, portal_link, source, card_path, v
             }
         )
         try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                print(f"SUKCES Discord (pliki: {[a[1] for a in attachments]}): HTTP {resp.status}")
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                print(f"SUKCES Discord (karuzela {len(attachments)} slajdy): HTTP {resp.status}")
                 return
         except urllib.error.HTTPError as he:
             err_body = he.read().decode("utf-8", errors="ignore")
-            print(f"Błąd HTTP wysyłki multimediów na Discord ({he.code}): {err_body}")
+            print(f"Błąd HTTP wysyłki karuzeli na Discord ({he.code}): {err_body}")
         except Exception as e:
-            print(f"Błąd wysyłki multimediów na Discord: {e}")
+            print(f"Błąd wysyłki karuzeli na Discord: {e}")
 
     req = urllib.request.Request(
         WEBHOOK_URL,
@@ -1239,9 +1213,6 @@ def send_to_discord_with_media(title, summary, portal_link, source, card_path, v
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             print(f"SUKCES Discord (tekst): HTTP {resp.status}")
-    except urllib.error.HTTPError as he:
-        err_body = he.read().decode("utf-8", errors="ignore")
-        print(f"Błąd HTTP wysyłki tekstu na Discord ({he.code}): {err_body}")
     except Exception as e:
         print(f"Błąd wysyłki tekstu na Discord: {e}")
 
@@ -1334,7 +1305,10 @@ def check_news():
                             time.sleep(3)
 
                         source_context = fetch_source_facts(link, rss_summary)
-                        pl_title, pl_summary, pl_html_body, social_post, people_list, topic_name = summarize_in_polish_with_gemini(
+                        (
+                            pl_title, pl_summary, pl_html_body, social_post,
+                            people_list, topic_name, carousel_hook, carousel_facts, carousel_question
+                        ) = summarize_in_polish_with_gemini(
                             orig_title, source_context, source, models_list
                         )
 
@@ -1357,25 +1331,18 @@ def check_news():
                         if not social_post or "min czytania" in social_post.lower():
                             social_post = build_clean_social_post(pl_title, pl_summary, badge_text)
 
-                        card_path = None
+                        slide_paths = []
                         try:
-                            card_path = generate_social_card(
-                                legal_img_url, legal_img_credit, source, badge_text, cat_code, pl_title, pl_summary
+                            slide_paths = generate_tiktok_carousel(
+                                legal_img_url, legal_img_credit, source, badge_text, cat_code,
+                                carousel_hook, carousel_facts, carousel_question
                             )
                         except Exception as ge:
-                            print(f"Błąd generowania karty graficznej: {ge}")
-
-                        video_path = None
-                        try:
-                            video_path = generate_social_video(
-                                legal_img_url, legal_img_credit, source, badge_text, cat_code, pl_title, pl_summary
-                            )
-                        except Exception as ve:
-                            print(f"Błąd generowania wideo MP4: {ve}")
+                            print(f"Błąd generowania karuzeli: {ge}")
 
                         portal_direct_link = f"{SITE_URL}/?news={create_article_slug(pl_title)}"
-                        send_to_discord_with_media(
-                            pl_title, pl_summary, portal_direct_link, source, card_path, video_path=video_path, social_post=social_post
+                        send_to_discord_with_carousel(
+                            pl_title, pl_summary, portal_direct_link, source, slide_paths, social_post=social_post
                         )
 
                         sent_links.add(link)
