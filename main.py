@@ -33,6 +33,11 @@ LOGO_PATH = "logo-bramkarz.png"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
+# Ustawienia aktora głosowego (Zofia brzmi znacznie bardziej naturalnie i dynamicznie na TikToku)
+VOICE_NAME = "pl-PL-ZofiaNeural"
+VOICE_RATE = "+16%"
+VOICE_PITCH = "+4Hz"
+
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
     ("Football Italia", BASE_PREFIX + "football-italia.net/feed/", "SA", 3),
@@ -648,7 +653,7 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR PIONOWYCH SLAJDÓW + POLSKI LEKTOR MP4 =================
+# ================= GENERATOR DYNAMICZNEGO WIDEO 30FPS + LEKTOR AI =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -736,8 +741,6 @@ def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
 
 def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
     W = canvas.width
-    draw.rectangle([(0, 0), (W, 14)], fill=(*badge_rgb, 255))
-
     text_start_x = 64
     logo_img = load_white_logo(target_height=48)
     if logo_img:
@@ -761,7 +764,7 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
 
 def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
     """
-    Generuje 3 pionowe slajdy (1080x1920, 9:16) z wyraźnymi ciemnymi kartami pod wideo z lektorem.
+    Generuje 3 klatki bazowe (1080x1920) z wolną strefą na dole pod żywe napisy lektorskie.
     """
     W, H = 1080, 1920
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
@@ -775,20 +778,21 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     ov1 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d_ov1 = ImageDraw.Draw(ov1)
     for y in range(280):
-        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(200 * (1 - y / 280))))
-    for y in range(820, H):
-        ratio = min(1.0, (y - 820) / 760)
-        d_ov1.line([(0, y), (W, y)], fill=(8, 8, 12, int(246 * (ratio ** 1.3))))
+        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(205 * (1 - y / 280))))
+    for y in range(720, H):
+        ratio = min(1.0, (y - 720) / 760)
+        d_ov1.line([(0, y), (W, y)], fill=(8, 8, 12, int(248 * (ratio ** 1.25))))
     s1 = Image.alpha_composite(s1, ov1)
     d1 = ImageDraw.Draw(s1)
 
     _draw_header_and_dots(s1, d1, badge_rgb, slide_idx=0)
 
-    font_hook = load_font_safe(68, bold=True)
+    font_hook = load_font_safe(66, bold=True)
     wrapped_hook = textwrap.wrap(hook_title, width=21)[:4]
-    hook_h = len(wrapped_hook) * 84
-    cta_y = H - 290
-    hook_top = cta_y - 50 - hook_h
+    hook_h = len(wrapped_hook) * 82
+    # Zostawiamy dolne 430px wolne na dynamiczne napisy TikToka/lektor
+    hook_bottom = H - 450
+    hook_top = hook_bottom - hook_h
     badge_top = hook_top - 78
 
     font_badge = load_font_safe(26, bold=True)
@@ -800,19 +804,13 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     d1.rectangle([(64, hook_top + 8), (74, hook_top + hook_h - 8)], fill=(*badge_rgb, 255))
     curr_y = hook_top
     for line in wrapped_hook:
-        d1.text((98, curr_y + 3), line, font=font_hook, fill=(0, 0, 0, 195))
+        d1.text((98, curr_y + 3), line, font=font_hook, fill=(0, 0, 0, 200))
         d1.text((96, curr_y), line, font=font_hook, fill=(255, 255, 255, 255))
-        curr_y += 84
-
-    d1.rounded_rectangle([(64, cta_y), (W - 64, cta_y + 72)], radius=18, fill=(*badge_rgb, 255))
-    swipe_txt = "SŁUCHAJ DO KOŃCA PO SZCZEGÓŁY  🔊"
-    f_swipe = load_font_safe(25, bold=True)
-    sw_w = d1.textbbox((0, 0), swipe_txt, font=f_swipe)[2]
-    d1.text(((W - sw_w) // 2, cta_y + 21), swipe_txt, font=f_swipe, fill=(255, 255, 255, 255))
+        curr_y += 82
 
     credit_short = (actual_credit or "Unsplash")[:36]
-    rf_font = load_font_safe(19, bold=False)
-    d1.text((64, H - 180), f"Źródło: {source_name}  •  Foto: {credit_short}", font=rf_font, fill=(190, 190, 205, 235))
+    rf_font = load_font_safe(18, bold=False)
+    d1.text((64, H - 150), f"Źródło: {source_name}  •  Foto: {credit_short}", font=rf_font, fill=(180, 180, 195, 220))
 
     p1 = "slajd_1_hook.png"
     s1.convert("RGB").save(p1, "PNG", optimize=True)
@@ -820,26 +818,26 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
     # ==================== SLAJD 2: FAKTY (3 CIEMNE KARTY) ====================
     s2 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=16))
-    dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 224))
+    dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 226))
     s2 = Image.alpha_composite(s2, dark_layer)
     d2 = ImageDraw.Draw(s2)
 
     _draw_header_and_dots(s2, d2, badge_rgb, slide_idx=1)
 
-    d2.text((64, 210), "CO MUSISZ WIEDZIEĆ:", font=load_font_safe(26, bold=True), fill=(*badge_rgb, 255))
-    d2.text((64, 252), "Najważniejsze fakty", font=load_font_safe(54, bold=True), fill=(255, 255, 255, 255))
+    d2.text((64, 185), "CO MUSISZ WIEDZIEĆ:", font=load_font_safe(25, bold=True), fill=(*badge_rgb, 255))
+    d2.text((64, 225), "Najważniejsze fakty", font=load_font_safe(52, bold=True), fill=(255, 255, 255, 255))
 
     clean_facts = [strip_article_noise(f) for f in (facts_list or []) if strip_article_noise(f)][:3]
     while len(clean_facts) < 3:
         clean_facts.append("Szczegóły oraz pełna analiza sytuacji dostępne na portalu PITCHZONE.PL.")
 
-    f_num = load_font_safe(32, bold=True)
-    f_fact = load_font_safe(31, bold=False)
-    card_y = 370
+    f_num = load_font_safe(30, bold=True)
+    f_fact = load_font_safe(29, bold=False)
+    card_y = 325
 
     for idx, fact in enumerate(clean_facts):
-        wrapped_f = textwrap.wrap(fact, width=38)[:5]
-        card_h = max(250, 74 + len(wrapped_f) * 44)
+        wrapped_f = textwrap.wrap(fact, width=40)[:4]
+        card_h = max(210, 64 + len(wrapped_f) * 40)
         d2.rounded_rectangle(
             [(64, card_y), (W - 64, card_y + card_h)],
             radius=24,
@@ -847,17 +845,15 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
             outline=(*badge_rgb, 220),
             width=3
         )
-        d2.rounded_rectangle([(92, card_y + 34), (164, card_y + 96)], radius=16, fill=(*badge_rgb, 255))
-        d2.text((108, card_y + 47), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
+        d2.rounded_rectangle([(90, card_y + 28), (158, card_y + 86)], radius=15, fill=(*badge_rgb, 255))
+        d2.text((105, card_y + 40), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
 
-        ty = card_y + 34
+        ty = card_y + 28
         for line in wrapped_f:
-            d2.text((192, ty), line, font=f_fact, fill=(255, 255, 255, 255))
-            ty += 44
+            d2.text((184, ty), line, font=f_fact, fill=(255, 255, 255, 255))
+            ty += 40
 
-        card_y += card_h + 36
-
-    d2.text((64, H - 180), "PITCHZONE.PL • SERWIS PIŁKARSKI", font=load_font_safe(24, bold=True), fill=(215, 215, 230, 255))
+        card_y += card_h + 28
 
     p2 = "slajd_2_fakty.png"
     s2.convert("RGB").save(p2, "PNG", optimize=True)
@@ -871,8 +867,8 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
     _draw_header_and_dots(s3, d3, badge_rgb, slide_idx=2)
 
-    box_top = 410
-    box_bottom = 1230
+    box_top = 330
+    box_bottom = 1100
     d3.rounded_rectangle(
         [(64, box_top), (W - 64, box_bottom)],
         radius=32,
@@ -884,35 +880,35 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     tag_txt = "TWOJA OPINIA"
     f_tag = load_font_safe(26, bold=True)
     tw = d3.textbbox((0, 0), tag_txt, font=f_tag)[2]
-    d3.rounded_rectangle([((W - tw - 54) // 2, box_top + 56), ((W + tw + 54) // 2, box_top + 110)], radius=16, fill=(*badge_rgb, 255))
-    d3.text(((W - tw) // 2, box_top + 69), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
+    d3.rounded_rectangle([((W - tw - 54) // 2, box_top + 50), ((W + tw + 54) // 2, box_top + 104)], radius=16, fill=(*badge_rgb, 255))
+    d3.text(((W - tw) // 2, box_top + 63), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
 
     q_clean = strip_article_noise(question_text) or "Co sądzicie o tej sytuacji? Dajcie znać w komentarzu!"
-    f_q = load_font_safe(56, bold=True)
+    f_q = load_font_safe(54, bold=True)
     wrapped_q = textwrap.wrap(q_clean, width=22)[:6]
-    q_total_h = len(wrapped_q) * 72
-    qy = box_top + 165 + max(0, (460 - q_total_h) // 2)
+    q_total_h = len(wrapped_q) * 70
+    qy = box_top + 150 + max(0, (430 - q_total_h) // 2)
 
     for line in wrapped_q:
         lw = d3.textbbox((0, 0), line, font=f_q)[2]
         d3.text(((W - lw) // 2, qy), line, font=f_q, fill=(255, 255, 255, 255))
-        qy += 72
+        qy += 70
 
     sub_q = "Napisz w komentarzu 👇  •  Zostaw follow po więcej!"
     f_subq = load_font_safe(28, bold=True)
     sqw = d3.textbbox((0, 0), sub_q, font=f_subq)[2]
-    d3.text(((W - sqw) // 2, box_bottom - 95), sub_q, font=f_subq, fill=(225, 225, 240, 255))
+    d3.text(((W - sqw) // 2, box_bottom - 90), sub_q, font=f_subq, fill=(225, 225, 240, 255))
 
-    d3.rounded_rectangle([(64, 1320), (W - 64, 1480)], radius=24, fill=(*badge_rgb, 255))
+    d3.rounded_rectangle([(64, 1170), (W - 64, 1320)], radius=24, fill=(*badge_rgb, 255))
     cta_main = "Pełny artykuł i tabele na PITCHZONE.PL"
     f_ctam = load_font_safe(32, bold=True)
     cmw = d3.textbbox((0, 0), cta_main, font=f_ctam)[2]
-    d3.text(((W - cmw) // 2, 1356), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
+    d3.text(((W - cmw) // 2, 1202), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
 
     cta_sub = "Link w bio • Codzienne newsy ze świata piłki"
     f_ctas = load_font_safe(24, bold=False)
     csw = d3.textbbox((0, 0), cta_sub, font=f_ctas)[2]
-    d3.text(((W - csw) // 2, 1412), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
+    d3.text(((W - csw) // 2, 1256), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
 
     p3 = "slajd_3_dyskusja.png"
     s3.convert("RGB").save(p3, "PNG", optimize=True)
@@ -920,13 +916,62 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
     return output_paths
 
-async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3", voice="pl-PL-MarekNeural"):
-    communicate = edge_tts.Communicate(script_text, voice, rate="+12%")
+def _format_srt_timestamp(seconds):
+    ms = int(round(max(0.0, seconds) * 1000))
+    hrs = ms // 3600000
+    ms %= 3600000
+    mins = ms // 60000
+    ms %= 60000
+    secs = ms // 1000
+    ms %= 1000
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
+
+def _build_dynamic_captions_srt(script_text, total_duration, srt_path="napisy.srt"):
+    """
+    Dzieli tekst lektora na krótkie, dynamiczne paczki po 4-5 słów zsynchronizowane z długością nagrania.
+    """
+    words = [w.strip() for w in script_text.split() if w.strip()]
+    if not words:
+        return None
+
+    chunks = []
+    curr = []
+    for w in words:
+        curr.append(w)
+        if len(curr) >= 5 or (len(curr) >= 3 and w[-1] in ".!?,;:"):
+            chunks.append(" ".join(curr).upper())
+            curr = []
+    if curr:
+        chunks.append(" ".join(curr).upper())
+
+    total_chars = sum(len(c) for c in chunks) or 1
+    usable_dur = max(2.0, total_duration - 0.3)
+    curr_t = 0.05
+
+    with open(srt_path, "w", encoding="utf-8") as f:
+        for idx, chunk in enumerate(chunks, start=1):
+            seg_dur = max(0.75, usable_dur * (len(chunk) / total_chars))
+            end_t = min(total_duration, curr_t + seg_dur)
+            if idx == len(chunks):
+                end_t = max(end_t, total_duration - 0.05)
+
+            wrapped = "\n".join(textwrap.wrap(chunk, width=22)[:2])
+            f.write(f"{idx}\n{_format_srt_timestamp(curr_t)} --> {_format_srt_timestamp(end_t)}\n{wrapped}\n\n")
+            curr_t = end_t
+
+    return srt_path
+
+async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3", voice=VOICE_NAME):
+    communicate = edge_tts.Communicate(script_text, voice, rate=VOICE_RATE, pitch=VOICE_PITCH)
     await communicate.save(audio_path)
 
-def generate_voiced_video(slide_paths, voiceover_script, output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
+def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     """
-    Generuje polski głos lektora AI (pl-PL-MarekNeural) i łączy 3 slajdy z lektorem w gotowy plik MP4.
+    Generuje dynamiczne wideo 30 FPS z:
+    - ruchem kamery (Ken Burns zoom/pan) na każdym slajdzie,
+    - płynnym przejściem xfade między ujęciami,
+    - animowanym paskiem postępu na górze ekranu,
+    - dynamicznymi napisami karaoke zsynchronizowanymi z polskim lektorem.
     """
     if not slide_paths or len(slide_paths) < 3:
         return None
@@ -937,11 +982,10 @@ def generate_voiced_video(slide_paths, voiceover_script, output_video="pitchzone
     if len(clean_script) < 25:
         clean_script = "Najnowsze informacje ze świata piłki nożnej. Sprawdź szczegóły na ekranie i daj znać w komentarzu, co o tym sądzisz!"
 
-    asyncio.run(_synthesize_polish_tts_async(clean_script, audio_path=audio_path))
+    asyncio.run(_synthesize_polish_tts_async(clean_script, audio_path=audio_path, voice=VOICE_NAME))
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
-    # Odczyt dokładnego czasu trwania audio MP3
     probe = subprocess.run([ffmpeg_exe, "-i", audio_path], stderr=subprocess.PIPE, text=True)
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr or "")
     if m:
@@ -949,32 +993,71 @@ def generate_voiced_video(slide_paths, voiceover_script, output_video="pitchzone
     else:
         audio_dur = 12.0
 
-    total_dur = max(9.0, audio_dur + 0.6)
-    d1 = max(2.8, total_dur * 0.24)
-    d3 = max(2.8, total_dur * 0.24)
-    d2 = max(3.4, total_dur - d1 - d3)
+    total_dur = max(9.5, audio_dur + 0.5)
+    fade_dur = 0.45
 
-    concat_list_path = "slides_concat.txt"
-    with open(concat_list_path, "w", encoding="utf-8") as f:
-        f.write(f"file '{os.path.abspath(slide_paths[0])}'\n")
-        f.write(f"duration {d1:.2f}\n")
-        f.write(f"file '{os.path.abspath(slide_paths[1])}'\n")
-        f.write(f"duration {d2:.2f}\n")
-        f.write(f"file '{os.path.abspath(slide_paths[2])}'\n")
-        f.write(f"duration {d3:.2f}\n")
-        f.write(f"file '{os.path.abspath(slide_paths[2])}'\n")
+    # Czasy trwania klipów przed nałożeniem płynnego przejścia xfade
+    d1 = max(3.2, total_dur * 0.28 + fade_dur)
+    d3 = max(3.0, total_dur * 0.24 + fade_dur)
+    d2 = max(3.8, total_dur - (d1 - fade_dur) - (d3 - fade_dur))
+
+    fps = 30
+    f1 = int(d1 * fps)
+    f2 = int(d2 * fps)
+    f3 = int(d3 * fps)
+
+    srt_path = _build_dynamic_captions_srt(clean_script, total_dur, srt_path="napisy.srt")
+
+    badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
+    hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
+
+    off1 = max(1.0, d1 - fade_dur)
+    off2 = max(2.0, off1 + d2 - fade_dur)
+
+    # Składamy pełny filtr FFmpeg: Ken Burns (zoompan) + xfade + żywy pasek postępu + napisy SRT
+    filter_parts = [
+        # Ujęcie 1: dynamiczny najazd na środek
+        f"[0:v]scale=2160:3840,zoompan=z='min(zoom+0.0014,1.16)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={f1}:s=1080x1920:fps={fps},format=yuv420p[v0];",
+        # Ujęcie 2: delikatny ruch w bok i przybliżenie
+        f"[1:v]scale=2160:3840,zoompan=z='min(zoom+0.0010,1.12)':x='iw/2-(iw/zoom/2)+sin(on/25)*18':y='ih/2-(ih/zoom/2)':d={f2}:s=1080x1920:fps={fps},format=yuv420p[v1];",
+        # Ujęcie 3: mocny finałowy zoom na pytanie
+        f"[2:v]scale=2160:3840,zoompan=z='min(zoom+0.0015,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={f3}:s=1080x1920:fps={fps},format=yuv420p[v2];",
+        # Płynne przejścia między ekranami
+        f"[v0][v1]xfade=transition=smoothleft:duration={fade_dur:.2f}:offset={off1:.2f}[v01];",
+        f"[v01][v2]xfade=transition=fade:duration={fade_dur:.2f}:offset={off2:.2f}[vbase];",
+        # Animowany pasek postępu na samej górze ekranu (0 -> 1080px w trakcie wideo)
+        f"[vbase]drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog]"
+    ]
+
+    last_label = "vprog"
+    if srt_path and os.path.exists(srt_path):
+        srt_escaped = srt_path.replace("\\", "/").replace(":", "\\:")
+        sub_style = (
+            "FontName=DejaVu Sans,FontSize=20,Bold=1,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&HC80A0C14,"
+            "BorderStyle=4,Outline=2,Shadow=0,Alignment=2,MarginV=95"
+        )
+        filter_parts.append(f";[{last_label}]subtitles='{srt_escaped}':force_style='{sub_style}'[vout]")
+        last_label = "vout"
+
+    filter_complex = "".join(filter_parts)
 
     cmd = [
         ffmpeg_exe, "-y",
-        "-f", "concat", "-safe", "0", "-i", concat_list_path,
+        "-loop", "1", "-t", f"{d1:.2f}", "-i", slide_paths[0],
+        "-loop", "1", "-t", f"{d2:.2f}", "-i", slide_paths[1],
+        "-loop", "1", "-t", f"{d3:.2f}", "-i", slide_paths[2],
         "-i", audio_path,
-        "-c:v", "libx264", "-r", "30", "-pix_fmt", "yuv420p",
+        "-filter_complex", filter_complex,
+        "-map", f"[{last_label}]",
+        "-map", "3:a",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest",
         output_video
     ]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-LEKTOR] Wygenerowano wideo z polskim lektorem ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-LEKTOR] Wygenerowano dynamiczne wideo 30FPS ({total_dur:.1f}s, głos {VOICE_NAME}): {output_video}")
     return output_video
 
 def fetch_source_facts(url, fallback_summary):
@@ -1099,7 +1182,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     if GEMINI_API_KEY and models_list:
         prompt = (
             f"Jesteś redaktorem polskiego portalu piłkarskiego PITCH ZONE.\n"
-            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami oraz scenariusz krótkiego wideo z lektorem na TikToka/Reels/Shorts.\n\n"
+            f"Na podstawie poniższego artykułu ze źródła ({source_name}) napisz konkretne, autorskie podsumowanie faktów po polsku własnymi słowami oraz scenariusz dynamicznego wideo z lektorem na TikToka/Reels/Shorts.\n\n"
             f"Wymagania:\n"
             f"1. Wyciągnij najważniejsze detale: nazwiska piłkarzy i trenerów, nazwy klubów, dokładny powód (np. jaka kontuzja, na ile wypada, jaki wynik, co dokładnie powiedział trener).\n"
             f"2. Całość MUSI być w 100% po polsku.\n"
@@ -1110,7 +1193,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f'- "carousel_hook": krótki, intrygujący nagłówek na 1. ekran wideo (max 58 znaków — wzbudzający ciekawość)\n'
             f'- "carousel_facts": lista 3 krótkich, konkretnych punktów-faktów na 2. ekran wideo (każdy punkt max 115 znaków)\n'
             f'- "carousel_question": angażujące pytanie do kibiców na 3. ekran wideo (max 95 znaków)\n'
-            f'- "voiceover_script": naturalny tekst do przeczytania na głos przez polskiego lektora w 11-14 sekund (ok. 35-48 słów, płynne zdania bez hashtagów, emotikonów i skrótów, zakończone krótkim pytaniem do widzów)\n'
+            f'- "voiceover_script": dynamiczny, żywy tekst do przeczytania na głos przez lektora w 11-14 sekund (ok. 36-48 słów, krótkie, mocne zdania jak w wiadomościach sportowych, bez hashtagów, emotikonów i skrótów, zakończone krótkim pytaniem do widzów)\n'
             f'- "social_post": gotowy wpis na X/TikTok po polsku (max 230 znaków) — 2 konkretne zdania + krótkie pytanie + 4 trafne hashtagi (zawsze dodaj #PitchZone)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
@@ -1396,7 +1479,7 @@ def check_news():
                                 legal_img_url, legal_img_credit, source, badge_text, cat_code,
                                 carousel_hook, carousel_facts, carousel_question
                             )
-                            video_path = generate_voiced_video(slide_paths, voiceover_script)
+                            video_path = generate_voiced_video(slide_paths, voiceover_script, cat_code=cat_code)
                         except Exception as ge:
                             print(f"Błąd generowania wideo z lektorem: {ge}")
 
