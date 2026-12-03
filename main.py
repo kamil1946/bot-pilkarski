@@ -14,6 +14,8 @@ import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+import imageio.v2 as imageio
 
 SCHEME = "https"
 SEP = "://"
@@ -311,7 +313,6 @@ def translate_chunk_to_pl(text):
         return ""
     clean_q = text.strip()[:480]
 
-    # 1. MyMemory API (nie blokuje IP GitHub Actions)
     try:
         params = urllib.parse.urlencode({
             "q": clean_q,
@@ -328,7 +329,6 @@ def translate_chunk_to_pl(text):
     except Exception as e:
         print(f"Błąd MyMemory: {e}")
 
-    # 2. Rezerwowy Google GTX
     try:
         params = urllib.parse.urlencode({
             "client": "gtx",
@@ -646,7 +646,7 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR KART GRAFICZNYCH SOCIAL MEDIA (1080x1350) =================
+# ================= GENERATOR KART GRAFICZNYCH (1080x1350) + WIDEO MP4 (1080x1920) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -811,6 +811,158 @@ def generate_social_card(img_url, img_credit, source_name, badge_text, cat_code,
     draw.text((W - 64 - rf_w, footer_y + 3), right_footer, font=rf_font, fill=(175, 175, 190, 255))
 
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
+    return output_path
+
+def generate_social_video(img_url, img_credit, source_name, badge_text, cat_code, title, summary, output_path="social_tiktok.mp4", duration_sec=7, fps=30):
+    """
+    Generuje pionowe wideo MP4 (1080x1920, H.264) z płynnym zbliżeniem zdjęcia (efekt Ken Burns)
+    oraz statyczną nakładką graficzną PITCH ZONE gotową na TikToka i Instagram Reels.
+    """
+    W, H = 1080, 1920
+    total_frames = duration_sec * fps
+
+    bg = None
+    actual_credit = img_credit or "Unsplash (CC0)"
+    for candidate_url, candidate_credit in [(img_url, actual_credit), (FALLBACK_IMAGES[0], "Unsplash (CC0)")]:
+        try:
+            bg = download_image_rgba(candidate_url).convert("RGB")
+            actual_credit = candidate_credit
+            break
+        except Exception as e:
+            print(f"[VIDEO] Próba pobrania tła ({candidate_url}) nieudana: {e}")
+
+    if bg is None:
+        bg = Image.new("RGB", (1400, 2400), (14, 16, 28))
+
+    # Skalowanie bazowe z 16% zapasem na płynny zoom bez utraty ostrości
+    base_scale = max((W * 1.16) / max(1, bg.width), (H * 1.16) / max(1, bg.height))
+    scaled_w = int(bg.width * base_scale)
+    scaled_h = int(bg.height * base_scale)
+    base_photo = bg.resize((scaled_w, scaled_h), Image.Resampling.LANCZOS)
+
+    # Przezroczysta warstwa interfejsu renderowana raz
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
+
+    for y in range(280):
+        alpha = int(200 * (1 - y / 280))
+        draw.line([(0, y), (W, y)], fill=(6, 6, 10, alpha))
+
+    grad_start = 820
+    grad_end = 1580
+    for y in range(grad_start, H):
+        if y < grad_end:
+            ratio = (y - grad_start) / (grad_end - grad_start)
+            alpha = int(245 * (ratio ** 1.3))
+        else:
+            alpha = 245
+        draw.line([(0, y), (W, y)], fill=(8, 8, 12, alpha))
+
+    draw.rectangle([(0, 0), (W, 14)], fill=(*badge_rgb, 255))
+
+    text_start_x = 64
+    logo_img = load_white_logo(target_height=48)
+    if logo_img:
+        overlay.paste(logo_img, (64, 62), logo_img)
+        text_start_x = 64 + logo_img.width + 16
+
+    font_brand = load_font_safe(40, bold=True)
+    draw.text((text_start_x, 64), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
+    pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
+    draw.text((text_start_x + pitch_w + 10, 64), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
+    draw.text((text_start_x, 114), "SERWIS PIŁKARSKI • LIVE", font=load_font_safe(20, bold=True), fill=(205, 205, 220, 235))
+
+    clean_sum = fit_summary_cleanly(summary, max_chars=150)
+    font_summary = load_font_safe(28, bold=False)
+    wrapped_sum = textwrap.wrap(clean_sum, width=48)[:2] if clean_sum else []
+
+    font_title = load_font_safe(62, bold=True)
+    wrapped_title = textwrap.wrap(title, width=23)[:4]
+
+    footer_y = H - 150
+    cta_y = footer_y - 88
+    sum_height = len(wrapped_sum) * 40 + (18 if wrapped_sum else 0)
+    title_height = len(wrapped_title) * 76
+    badge_height = 50
+
+    block_bottom = cta_y - 34
+    sum_top = block_bottom - sum_height
+    title_top = sum_top - title_height - 18
+    badge_top = title_top - badge_height - 26
+
+    badge_label = (badge_text or "NEWS").upper()
+    font_badge = load_font_safe(24, bold=True)
+    b_box = draw.textbbox((0, 0), badge_label, font=font_badge)
+    b_w = (b_box[2] - b_box[0]) + 44
+    draw.rounded_rectangle([(64, badge_top), (64 + b_w, badge_top + badge_height)], radius=14, fill=(*badge_rgb, 255))
+    draw.text((86, badge_top + 11), badge_label, font=font_badge, fill=(255, 255, 255, 255))
+
+    draw.rectangle([(64, title_top + 6), (72, block_bottom - 6)], fill=(*badge_rgb, 255))
+
+    curr_y = title_top
+    for line in wrapped_title:
+        draw.text((94, curr_y + 3), line, font=font_title, fill=(0, 0, 0, 190))
+        draw.text((92, curr_y), line, font=font_title, fill=(255, 255, 255, 255))
+        curr_y += 76
+
+    if wrapped_sum:
+        curr_y = sum_top
+        for line in wrapped_sum:
+            draw.text((92, curr_y), line, font=font_summary, fill=(220, 220, 232, 255))
+            curr_y += 40
+
+    draw.rounded_rectangle(
+        [(64, cta_y), (W - 64, cta_y + 62)],
+        radius=16,
+        fill=(255, 255, 255, 26),
+        outline=(*badge_rgb, 210),
+        width=2
+    )
+    draw.text((90, cta_y + 16), "Cały artykuł i tabele na PITCHZONE.PL", font=load_font_safe(26, bold=True), fill=(245, 245, 255, 255))
+
+    draw.line([(64, footer_y - 16), (W - 64, footer_y - 16)], fill=(255, 255, 255, 45), width=2)
+    draw.text((64, footer_y), "PITCHZONE.PL", font=load_font_safe(23, bold=True), fill=(192, 132, 252, 255))
+
+    credit_short = (actual_credit or "Unsplash")[:32]
+    right_footer = f"Źródło: {source_name}  •  Foto: {credit_short}"
+    rf_font = load_font_safe(18, bold=False)
+    rf_w = draw.textbbox((0, 0), right_footer, font=rf_font)[2]
+    draw.text((W - 64 - rf_w, footer_y + 3), right_footer, font=rf_font, fill=(180, 180, 195, 255))
+
+    writer = imageio.get_writer(
+        output_path,
+        fps=fps,
+        codec="libx264",
+        quality=7,
+        pixelformat="yuv420p",
+        macro_block_size=16,
+    )
+
+    try:
+        for frame_idx in range(total_frames):
+            t = frame_idx / max(1, total_frames - 1)
+            smooth_t = t * t * (3 - 2 * t)
+            zoom = 1.0 + 0.12 * smooth_t
+
+            crop_w = int(W / zoom)
+            crop_h = int(H / zoom)
+
+            cx = scaled_w // 2
+            cy = int(scaled_h * 0.42)
+
+            left = max(0, min(scaled_w - crop_w, cx - crop_w // 2))
+            top = max(0, min(scaled_h - crop_h, cy - crop_h // 2))
+
+            cropped = base_photo.crop((left, top, left + crop_w, top + crop_h))
+            frame_bg = cropped.resize((W, H), Image.Resampling.BILINEAR).convert("RGBA")
+
+            composed = Image.alpha_composite(frame_bg, overlay).convert("RGB")
+            writer.append_data(np.array(composed))
+    finally:
+        writer.close()
+
     return output_path
 
 def fetch_source_facts(url, fallback_summary):
@@ -1004,7 +1156,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
     return pl_title, pl_summary, html_body, "", entities[:3], guess_topic
 
-def send_to_discord_with_card(title, summary, portal_link, source, card_path, social_post=""):
+def send_to_discord_with_media(title, summary, portal_link, source, card_path, video_path=None, social_post=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
         print("BŁĄD DISCORD: Brak poprawnego adresu DISCORD_WEBHOOK w Secrets!")
         return
@@ -1013,31 +1165,53 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path, so
     if "#pitchzone" not in ready_social.lower():
         ready_social = f"{ready_social}\n\n#PitchZone #PiłkaNożna".strip()
 
+    # Osobny opis na TikTok / IG bez surowego linku https:// (żeby algorytm nie ucinał zasięgów)
+    tiktok_social = re.sub(r'https?://\S+', '', ready_social).strip()
+    tiktok_social = f"{tiktok_social}\n\n📲 Cały artykuł i tabele na PITCHZONE.PL (link w bio)"
+
     content_text = (
         f"🚨 **NOWY NEWS PIŁKARSKI ({source})**\n\n"
         f"🔗 Link do artykułu: {portal_link}\n\n"
-        f"📲 **Gotowy wpis na X / Instagram / TikTok (kliknij, aby skopiować):**\n"
-        f"```\n{ready_social}\n\n🔗 {portal_link}\n```"
+        f"🐦 **Gotowy wpis na X (z linkiem):**\n"
+        f"```\n{ready_social}\n\n🔗 {portal_link}\n```\n"
+        f"🎵 **Gotowy opis na TikTok / IG Reels (bez linku — pod zasięgi):**\n"
+        f"```\n{tiktok_social}\n```"
     )
 
     if len(content_text) > 1950:
         content_text = content_text[:1940] + "\n```"
 
+    attachments = []
     if card_path and os.path.exists(card_path):
-        boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
         with open(card_path, "rb") as f:
-            img_bytes = f.read()
+            attachments.append(("file1", "pitchzone_card.png", "image/png", f.read()))
+    if video_path and os.path.exists(video_path):
+        with open(video_path, "rb") as f:
+            attachments.append(("file2", "pitchzone_tiktok.mp4", "video/mp4", f.read()))
 
+    if attachments:
+        boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
         payload_json = json.dumps({"content": content_text})
-        body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="payload_json"\r\n'
-            f"Content-Type: application/json\r\n\r\n"
-            f"{payload_json}\r\n"
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="pitchzone_card.png"\r\n'
-            f"Content-Type: image/png\r\n\r\n"
-        ).encode("utf-8") + img_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+        body_parts = [
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="payload_json"\r\n'
+                f"Content-Type: application/json\r\n\r\n"
+                f"{payload_json}\r\n"
+            ).encode("utf-8")
+        ]
+
+        for field_name, file_name, mime_type, file_bytes in attachments:
+            header_part = (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{field_name}"; filename="{file_name}"\r\n'
+                f"Content-Type: {mime_type}\r\n\r\n"
+            ).encode("utf-8")
+            body_parts.append(header_part + file_bytes + b"\r\n")
+
+        body_parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(body_parts)
 
         req = urllib.request.Request(
             WEBHOOK_URL,
@@ -1048,14 +1222,14 @@ def send_to_discord_with_card(title, summary, portal_link, source, card_path, so
             }
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                print(f"SUKCES Discord (z kartą): HTTP {resp.status}")
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                print(f"SUKCES Discord (pliki: {[a[1] for a in attachments]}): HTTP {resp.status}")
                 return
         except urllib.error.HTTPError as he:
             err_body = he.read().decode("utf-8", errors="ignore")
-            print(f"Błąd HTTP wysyłki grafiki na Discord ({he.code}): {err_body}")
+            print(f"Błąd HTTP wysyłki multimediów na Discord ({he.code}): {err_body}")
         except Exception as e:
-            print(f"Błąd wysyłki grafiki na Discord: {e}")
+            print(f"Błąd wysyłki multimediów na Discord: {e}")
 
     req = urllib.request.Request(
         WEBHOOK_URL,
@@ -1191,9 +1365,17 @@ def check_news():
                         except Exception as ge:
                             print(f"Błąd generowania karty graficznej: {ge}")
 
+                        video_path = None
+                        try:
+                            video_path = generate_social_video(
+                                legal_img_url, legal_img_credit, source, badge_text, cat_code, pl_title, pl_summary
+                            )
+                        except Exception as ve:
+                            print(f"Błąd generowania wideo MP4: {ve}")
+
                         portal_direct_link = f"{SITE_URL}/?news={create_article_slug(pl_title)}"
-                        send_to_discord_with_card(
-                            pl_title, pl_summary, portal_direct_link, source, card_path, social_post=social_post
+                        send_to_discord_with_media(
+                            pl_title, pl_summary, portal_direct_link, source, card_path, video_path=video_path, social_post=social_post
                         )
 
                         sent_links.add(link)
