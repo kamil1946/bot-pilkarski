@@ -17,8 +17,8 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Zainstaluj biblioteki (Pillow, Tweepy)
-        run: pip install pillow tweepy
+      - name: Zainstaluj biblioteki (Pillow, Tweepy, ImageIO)
+        run: pip install pillow tweepy imageio[ffmpeg]
 
       - name: Uruchom bota
         env:
