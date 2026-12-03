@@ -832,8 +832,8 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=3):
 
 def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
     """
-    Generuje 3 klatki bazowe (1080x1920) z wyższą kompozycją kart, dzięki czemu dolne 420 px
-    pozostaje całkowicie wolne na dynamiczne żółto-czarne napisy w stylu TikToka!
+    Generuje 3 klatki bazowe (1080x1920) z pełniejszym wypełnieniem przestrzeni na 2. i 3. slajdzie,
+    pozostawiając dolne ~360 px wolne na dynamiczne żółto-czarne napisy w stylu TikToka.
     """
     W, H = 1080, 1920
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
@@ -859,7 +859,7 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     font_hook = load_font_safe(66, bold=True)
     wrapped_hook = textwrap.wrap(hook_title, width=21)[:4]
     hook_h = len(wrapped_hook) * 82
-    hook_bottom = H - 510
+    hook_bottom = H - 480
     hook_top = hook_bottom - hook_h
     badge_top = hook_top - 78
 
@@ -884,7 +884,7 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     s1.convert("RGB").save(p1, "PNG", optimize=True)
     output_paths.append(p1)
 
-    # ==================== SLAJD 2: FAKTY (3 CIEMNE KARTY WYŻEJ) ====================
+    # ==================== SLAJD 2: FAKTY (PEŁNIEJSZE, WIĘKSZE KARTY) ====================
     s2 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=16))
     dark_layer = Image.new("RGBA", (W, H), (10, 11, 18, 226))
     s2 = Image.alpha_composite(s2, dark_layer)
@@ -892,42 +892,45 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
     _draw_header_and_dots(s2, d2, badge_rgb, slide_idx=1)
 
-    d2.text((64, 155), "CO MUSISZ WIEDZIEĆ:", font=load_font_safe(24, bold=True), fill=(*badge_rgb, 255))
-    d2.text((64, 192), "Najważniejsze fakty", font=load_font_safe(48, bold=True), fill=(255, 255, 255, 255))
+    d2.text((64, 152), "CO MUSISZ WIEDZIEĆ:", font=load_font_safe(26, bold=True), fill=(*badge_rgb, 255))
+    d2.text((64, 190), "Najważniejsze fakty", font=load_font_safe(54, bold=True), fill=(255, 255, 255, 255))
 
     clean_facts = [strip_article_noise(f) for f in (facts_list or []) if strip_article_noise(f)][:3]
     while len(clean_facts) < 3:
         clean_facts.append("Szczegóły oraz pełna analiza sytuacji dostępne na portalu PITCHZONE.PL.")
 
-    f_num = load_font_safe(28, bold=True)
-    f_fact = load_font_safe(27, bold=False)
-    card_y = 280
+    f_num = load_font_safe(32, bold=True)
+    f_fact = load_font_safe(33, bold=False)
+    card_y = 285
 
     for idx, fact in enumerate(clean_facts):
-        wrapped_f = textwrap.wrap(fact, width=42)[:4]
-        card_h = max(185, 56 + len(wrapped_f) * 36)
+        wrapped_f = textwrap.wrap(fact, width=34)[:5]
+        card_h = max(285, 76 + len(wrapped_f) * 45)
         d2.rounded_rectangle(
             [(64, card_y), (W - 64, card_y + card_h)],
-            radius=22,
+            radius=26,
             fill=(18, 20, 32, 248),
-            outline=(*badge_rgb, 220),
+            outline=(*badge_rgb, 230),
             width=3
         )
-        d2.rounded_rectangle([(88, card_y + 24), (152, card_y + 78)], radius=14, fill=(*badge_rgb, 255))
-        d2.text((102, card_y + 34), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
+        d2.rounded_rectangle([(90, card_y + 32), (166, card_y + 100)], radius=16, fill=(*badge_rgb, 255))
+        d2.text((108, card_y + 46), f"0{idx + 1}", font=f_num, fill=(255, 255, 255, 255))
 
-        ty = card_y + 24
+        text_block_h = len(wrapped_f) * 45
+        ty = card_y + max(32, (card_h - text_block_h) // 2)
         for line in wrapped_f:
-            d2.text((178, ty), line, font=f_fact, fill=(255, 255, 255, 255))
-            ty += 36
+            d2.text((192, ty), line, font=f_fact, fill=(255, 255, 255, 255))
+            ty += 45
 
-        card_y += card_h + 22
+        card_y += card_h + 28
+
+    d2.text((64, card_y + 6), f"PITCHZONE.PL  •  Na podstawie: {source_name}", font=load_font_safe(22, bold=True), fill=(175, 178, 198, 220))
 
     p2 = "slajd_2_fakty.png"
     s2.convert("RGB").save(p2, "PNG", optimize=True)
     output_paths.append(p2)
 
-    # ==================== SLAJD 3: PYTANIE DO KIBICÓW (WYŻEJ) ====================
+    # ==================== SLAJD 3: PYTANIE DO KIBICÓW (PEŁNIEJSZY UKŁAD) ====================
     s3 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=18))
     dark_layer3 = Image.new("RGBA", (W, H), (8, 9, 15, 232))
     s3 = Image.alpha_composite(s3, dark_layer3)
@@ -935,48 +938,52 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
     _draw_header_and_dots(s3, d3, badge_rgb, slide_idx=2)
 
-    box_top = 240
-    box_bottom = 960
+    box_top = 225
+    box_bottom = 1135
     d3.rounded_rectangle(
         [(64, box_top), (W - 64, box_bottom)],
-        radius=30,
+        radius=32,
         fill=(18, 20, 32, 248),
         outline=(*badge_rgb, 235),
-        width=3
+        width=4
     )
 
     tag_txt = "TWOJA OPINIA"
-    f_tag = load_font_safe(25, bold=True)
+    f_tag = load_font_safe(28, bold=True)
     tw = d3.textbbox((0, 0), tag_txt, font=f_tag)[2]
-    d3.rounded_rectangle([((W - tw - 52) // 2, box_top + 44), ((W + tw + 52) // 2, box_top + 96)], radius=15, fill=(*badge_rgb, 255))
-    d3.text(((W - tw) // 2, box_top + 56), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
+    d3.rounded_rectangle([((W - tw - 64) // 2, box_top + 52), ((W + tw + 64) // 2, box_top + 112)], radius=16, fill=(*badge_rgb, 255))
+    d3.text(((W - tw) // 2, box_top + 66), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
 
     q_clean = strip_article_noise(question_text) or "Co sądzicie o tej sytuacji? Dajcie znać w komentarzu!"
-    f_q = load_font_safe(52, bold=True)
-    wrapped_q = textwrap.wrap(q_clean, width=22)[:6]
-    q_total_h = len(wrapped_q) * 66
-    qy = box_top + 135 + max(0, (420 - q_total_h) // 2)
+    f_q = load_font_safe(58, bold=True)
+    wrapped_q = textwrap.wrap(q_clean, width=20)[:7]
+    q_total_h = len(wrapped_q) * 74
+    qy = box_top + 150 + max(0, (610 - q_total_h) // 2)
 
     for line in wrapped_q:
         lw = d3.textbbox((0, 0), line, font=f_q)[2]
         d3.text(((W - lw) // 2, qy), line, font=f_q, fill=(255, 255, 255, 255))
-        qy += 66
+        qy += 74
+
+    d3.line([(140, box_bottom - 125), (W - 140, box_bottom - 125)], fill=(255, 255, 255, 45), width=2)
 
     sub_q = "Napisz w komentarzu 👇  •  Zostaw follow po więcej!"
-    f_subq = load_font_safe(26, bold=True)
+    f_subq = load_font_safe(29, bold=True)
     sqw = d3.textbbox((0, 0), sub_q, font=f_subq)[2]
-    d3.text(((W - sqw) // 2, box_bottom - 80), sub_q, font=f_subq, fill=(225, 225, 240, 255))
+    d3.text(((W - sqw) // 2, box_bottom - 92), sub_q, font=f_subq, fill=(230, 232, 245, 255))
 
-    d3.rounded_rectangle([(64, 1020), (W - 64, 1155)], radius=22, fill=(*badge_rgb, 255))
+    cta_top = 1175
+    cta_bottom = 1365
+    d3.rounded_rectangle([(64, cta_top), (W - 64, cta_bottom)], radius=26, fill=(*badge_rgb, 255))
     cta_main = "Pełny artykuł i tabele na PITCHZONE.PL"
-    f_ctam = load_font_safe(30, bold=True)
+    f_ctam = load_font_safe(34, bold=True)
     cmw = d3.textbbox((0, 0), cta_main, font=f_ctam)[2]
-    d3.text(((W - cmw) // 2, 1050), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
+    d3.text(((W - cmw) // 2, cta_top + 38), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
 
     cta_sub = "Link w bio • Codzienne newsy ze świata piłki"
-    f_ctas = load_font_safe(22, bold=False)
+    f_ctas = load_font_safe(26, bold=False)
     csw = d3.textbbox((0, 0), cta_sub, font=f_ctas)[2]
-    d3.text(((W - csw) // 2, 1100), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
+    d3.text(((W - csw) // 2, cta_top + 102), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
 
     p3 = "slajd_3_dyskusja.png"
     s3.convert("RGB").save(p3, "PNG", optimize=True)
@@ -1000,7 +1007,7 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
     - Krótkie, dynamiczne 2-3 wyrazowe paczki słów
     - Duża, masywna czcionka DejaVu Sans Bold
     - Jaskrawy żółto-złoty kolor (#FFE600 -> &H0000E6FF w BGR) z grubym czarnym obrysem i cieniem
-    - Umieszczone w dolnej wolnej strefie (MarginV=255 w rozdzielczości 1080x1920), ZERO zasłaniania kart!
+    - Umieszczone w dolnej strefie (MarginV=195 w rozdzielczości 1080x1920), idealnie pod kartami!
     """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
@@ -1027,7 +1034,7 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         "Style: TikTokPop,DejaVu Sans,78,&H0000E6FF,&H00FFFFFF,&H00000000,&H96000000,"
-        "-1,0,0,0,100,100,1.5,0,1,7,4,2,70,70,255,1\n\n"
+        "-1,0,0,0,100,100,1.5,0,1,7,4,2,70,70,195,1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
