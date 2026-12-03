@@ -34,10 +34,10 @@ GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 
-# TikTokowy tuning męskiego głosu: szybki, młody, dynamiczny ton pod krótkie rolki
+# TikTokowy tuning męskiego głosu: wyraźne, naturalne tempo z lekką dynamiką
 VOICE_NAME = "pl-PL-MarekNeural"
-VOICE_RATE = "+22%"
-VOICE_PITCH = "+8Hz"
+VOICE_RATE = "+6%"
+VOICE_PITCH = "+4Hz"
 
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
@@ -678,7 +678,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
             continue
         seen_persons.add(key)
 
-        # 1. Najpierw szukamy ŚWIEŻYCH zdjęć piłkarza z lat 2024-2026 lub z obecnym klubem
         recent_queries = [f"{person} 2026", f"{person} 2025", f"{person} 2024"]
         if club_clean and club_clean.lower() != key:
             recent_queries.insert(0, f"{person} {club_clean}")
@@ -689,7 +688,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
                 print(f"[FOTO-AKTUALNE] Znaleziono świeże zdjęcie ({rq})")
                 return img, credit
 
-        # 2. Jeśli nie ma z ostatnich 2 lat, bierzemy najlepsze zdjęcie piłkarskie z Commons lub Wikipedii
         img, credit = fetch_wikimedia_commons_image(f"{person} football", club_hint=club_clean, prefer_recent=False)
         if img:
             print(f"[FOTO-COMMONS] Znaleziono zdjęcie dla: {person}")
@@ -1083,7 +1081,7 @@ def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
         print("[TTS-ELEVENLABS] Wygenerowano ultrarealistyczny głos lektora!")
         return True
     except Exception as e:
-        print(f"Błąd ElevenLabs (przełączam na szybki głos TikTok): {e}")
+        print(f"Błąd ElevenLabs (przełączam na głos Edge TTS): {e}")
         return False
 
 async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
@@ -1092,7 +1090,7 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
 
 def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     """
-    Generuje dynamiczne wideo 30 FPS z szybkim męskim lektorem TikTok + żółto-czarnymi napisami na dole.
+    Generuje dynamiczne wideo 30 FPS z męskim lektorem + żółto-czarnymi napisami na dole.
     """
     if not slide_paths or len(slide_paths) < 3:
         return None
@@ -1303,7 +1301,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f'- "carousel_hook": krótki, mocny nagłówek na 1. ekran wideo (max 55 znaków — wzbudzający ciekawość)\n'
             f'- "carousel_facts": lista 3 krótkich, konkretnych punktów-faktów na 2. ekran wideo (każdy punkt max 110 znaków)\n'
             f'- "carousel_question": angażujące pytanie do kibiców na 3. ekran wideo (max 90 znaków)\n'
-            f'- "voiceover_script": szybki, energetyczny tekst w stylu TikToka do przeczytania w 10-13 sekund (ok. 34-44 słowa, krótkie dynamiczne zdania bez hashtagów, emotikonów i skrótów, zakończone krótkim pytaniem pod komentarze)\n'
+            f'- "voiceover_script": energetyczny tekst w stylu TikToka do przeczytania w 11-14 sekund (ok. 34-44 słowa, krótkie dynamiczne zdania bez hashtagów, emotikonów i skrótów, zakończone krótkim pytaniem pod komentarze)\n'
             f'- "social_post": gotowy wpis na X/TikTok po polsku (max 230 znaków) — 2 konkretne zdania + krótkie pytanie + 4 trafne hashtagi (zawsze dodaj #PitchZone)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
