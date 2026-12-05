@@ -182,7 +182,6 @@ def strip_article_noise(text):
     if not text:
         return ""
     s = html.unescape(text)
-    # Wycinamy datowniki agencyjne typu "MILAN, ITALY - NOVEMBER 28:" lub "MEDIOLAN, WŁOCHY - 28 LISTOPADA:"
     s = re.sub(
         r'\b[A-ZĄĆĘŁŃÓŚŹŻ]{3,}(?:,\s*[A-ZĄĆĘŁŃÓŚŹŻ]{3,})?\s*[-–—]\s*(?:\d{1,2}\s+[A-ZĄĆĘŁŃÓŚŹŻa-ząćęłńóśźż]+|[A-ZĄĆĘŁŃÓŚŹŻa-ząćęłńóśźż]+\s+\d{1,2})\s*:[^.!?\n]*[.!?]?',
         ' ', s, flags=re.IGNORECASE
@@ -502,7 +501,7 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= 100% BEZPIECZNE ZDJĘCIA Z 3 CZYSTYCH ŹRÓDEŁ (ZAWSZE KILKA RÓŻNYCH UJĘĆ!) =================
+# ================= 100% BEZPIECZNE ZDJĘCIA Z 3 CZYSTYCH ŹRÓDEŁ =================
 def _extract_rss_item_images(rss_item):
     urls = []
     if rss_item is None:
@@ -640,7 +639,6 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
         if ent not in search_subjects:
             search_subjects.append(ent)
 
-    # Zawsze przeszukujemy do 3 różnych tematów (piłkarz + trener + klub/stadion), żeby zebrać min. 5-6 RÓŻNYCH zdjęć!
     for subj in search_subjects[:3]:
         if len(pool) >= 8:
             break
@@ -653,7 +651,7 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
 
     return pool[:10]
 
-# ================= DOPAMINOWY GENERATOR WIDEO (ZMIANA ZDJĘĆ POD ZDANIA LEKTORA + FLASH/ZOOM/WHIP) =================
+# ================= DOPAMINOWY GENERATOR WIDEO =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -909,7 +907,6 @@ def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code
     for u, cred in photo_pool_with_credits:
         try:
             img = download_image_rgba(u)
-            # Sprawdzamy unikalny odcisk zdjęcia, żeby nie wkleić 2 identycznych kadrów z różnych linków
             thumb_hash = img.convert("L").resize((16, 16)).tobytes()
             if thumb_hash in seen_hashes:
                 continue
@@ -955,7 +952,7 @@ def _sanitize_voiceover_script(text):
 
     result = " ".join(clean_sentences).strip()
     if len(result) < 25:
-        result = "W piłkarskim świecie znów zawrzało! Zobacz szczegóły tej sytuacji i napisz w komentarzu, kto ma tu rację!"
+        result = "Sprawdź najnowsze doniesienia piłkarskie na PitchZone. Co o tym sądzisz? Napisz w komentarzu!"
     return result
 
 def _prepare_tts_pronunciation(text):
@@ -1105,7 +1102,6 @@ def _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
             mapped_times.append((cur, cur + dur))
             cur += dur
 
-    # 1. Segmenty napisów (pary słów karaoke)
     caption_segments = []
     for i in range(0, n, 2):
         pair = display_words[i:i+2]
@@ -1116,13 +1112,10 @@ def _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
             seg_end = max(seg_start + 0.25, audio_dur)
         caption_segments.append((pair, seg_start, seg_end))
 
-    # 2. Segmenty ZMIANY ZDJĘĆ zsynchronizowane dokładnie ze zdaniami i beatami wypowiedzi lektora!
     cut_indices = [0]
     for idx, w in enumerate(display_words[:-1]):
-        # Zmiana zdjęcia dokładnie po zakończeniu zdania (. ! ?) lub średnika/dwukropka
         if w[-1] in ".!?:" and (idx + 1) - cut_indices[-1] >= 3:
             cut_indices.append(idx + 1)
-        # Jeśli zdanie jest długie (> 7 słów), robimy dynamiczne cięcie w połowie myśli
         elif (idx + 1) - cut_indices[-1] >= 7 and (n - (idx + 1)) >= 3:
             cut_indices.append(idx + 1)
 
@@ -1181,7 +1174,6 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
         else:
             cap_durations.append(max(0.45, total_dur - seg_start))
 
-    # Dopasowujemy liczbę klipów wideo dokładnie do punktów cięć zdań lektora!
     num_cuts = len(photo_cuts)
     cut_clips = []
     cut_durations = []
@@ -1191,15 +1183,10 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
         cut_clips.append(img_path)
         cut_durations.append(dur_s)
 
-    # Dopaminowe presety ruchu kamery: celują w twarze/klatkę piersiową (y=0.35*ih), nigdy w buty!
     motion_presets = [
-        # 1. Szybki, agresywny najazd (Punch-in na hooka!)
         "z='min(1.03+0.0045*on,1.24)':x='iw/2-(iw/zoom/2)':y='ih*0.36-(ih/zoom/2)'",
-        # 2. Dynamiczny odjazd (Snap zoom-out z przybliżenia)
         "z='max(1.22-0.004*on,1.03)':x='iw/2-(iw/zoom/2)':y='ih*0.36-(ih/zoom/2)'",
-        # 3. Płynny przejazd kamerą w prawo + lekki zoom
         "z='min(1.06+0.0025*on,1.18)':x='iw/2-(iw/zoom/2)+min(on*2.2,90)':y='ih*0.38-(ih/zoom/2)'",
-        # 4. Płynny przejazd kamerą w lewo + lekki zoom
         "z='min(1.06+0.0025*on,1.18)':x='iw/2-(iw/zoom/2)-min(on*2.2,90)':y='ih*0.38-(ih/zoom/2)'",
     ]
 
@@ -1215,7 +1202,6 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     for idx, d_s in enumerate(cut_durations):
         frames_cnt = max(15, int(round(d_s * fps)))
         preset = motion_presets[idx % len(motion_presets)]
-        # Krótki biały błysk flesza (0.14s) przy zmianie każdego zdjęcia oprócz pierwszego!
         flash_fx = ",fade=t=in:st=0:d=0.14:color=white" if idx > 0 else ""
         filters.append(
             f"[{idx}:v]scale=1512:2688,zoompan={preset}:d={frames_cnt}:s=1080x1920:fps={fps}{flash_fx},format=rgba[bg{idx}];"
@@ -1300,7 +1286,25 @@ def get_available_flash_models():
     if not GEMINI_API_KEY:
         print("UWAGA: Brak klucza GEMINI_API_KEY w zmiennych środowiskowych!")
         return []
-    return ["gemini-2.0-flash", "gemini-flash-latest"]
+    discovered = []
+    try:
+        url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
+        req = urllib.request.Request(url, headers={"User-Agent": "PitchZoneBot/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            for m in data.get("models", []):
+                name = m.get("name", "").replace("models/", "")
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" in methods and "flash" in name.lower() and "lite" not in name.lower():
+                    discovered.append(name)
+    except Exception as e:
+        print(f"Nie udało się pobrać listy modeli Gemini: {e}")
+
+    fallbacks = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    for fb in fallbacks:
+        if fb not in discovered:
+            discovered.append(fb)
+    return discovered[:4]
 
 def generate_smart_hashtags(pl_title, badge_text):
     tags = []
@@ -1368,26 +1372,23 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     cleaned_source_text = strip_article_noise(source_text)
     if GEMINI_API_KEY and models_list:
         prompt = (
-            f"Jesteś topowym polskim twórcą viralowych rolek piłkarskich na TikToka (styl kanałów z milionowymi zasięgami — dynamiczny, emocjonalny, bez redakcyjnego drętwego języka).\n"
-            f"Na podstawie artykułu ze źródła ({source_name}) przygotuj materiały na portal oraz scenariusz dla lektora.\n\n"
-            f"BEZWZGLĘDNE ZASADY DLA 'voiceover_script':\n"
-            f"- Podawaj WYŁĄCZNIE czyste, najważniejsze fakty sportowe! ZAKAZ wspominania o źródłach zdjęć, podpisach pod zdjęciami, polecanych wideo ('Obejrzyj następne'), agencjach prasowych (Getty, Reuters, Press Association) czy autorach artykułu.\n"
-            f"- Każde zdanie musi być krótkie, kompletne i zakończone kropką, wykrzyknikiem lub znakiem zapytania.\n"
-            f"- ZAKAZ drętwych zwrotów typu: 'Jak informują media', 'Według doniesień', 'W dniu dzisiejszym'.\n"
-            f"- Struktura 4 kroków (łącznie 30–38 słów, ok. 10–12 sekund mówienia):\n"
-            f"  1) HOOK (max 5 słów — uderzenie od 1. sekundy!): np. 'Na Old Trafford znów gorąco!' lub 'Nikt nie spodziewał się takiego ruchu!'\n"
-            f"  2) KONKRET (2 krótkie zdania z nazwiskami, liczbami i czystym faktem z artykułu).\n"
-            f"  3) STAWKA (1 krótkie zdanie, co to zmienia w tabeli, transferze lub meczu).\n"
-            f"  4) PROWOKACJA (krótkie pytanie do widza na koniec): np. 'Dobra decyzja czy wielki błąd? Napisz w komentarzu!'\n\n"
+            f"Jesteś dziennikarzem sportowym robiącym konkretne, zrozumiałe 12-sekundowe newsy wideo (jak Kanał Sportowy / Meczyki).\n"
+            f"Widz musi od PIERWSZEGO zdania wiedzieć WPROST: KTO, CO ZROBIŁ, JAKI BYŁ WYNIK lub JAKA ZAPADŁA DECYZJA.\n\n"
+            f"BEZWZGLĘDNE ZASADY DLA 'voiceover_script' (32–42 słowa, 3–4 krótkie zdania):\n"
+            f"- ZAKAZ poetyckich, enigmatycznych wstępów bez treści! Nie pisz 'Nikt się tego nie spodziewał', 'Co wy żeście narobili', 'Zawrzało w świecie piłki'.\n"
+            f"- ZDANIE 1 (WPROST O CO CHODZI): Od razu podaj pełny kontekst — nazwę klubu/piłkarza, rywala, wynik meczu, transfer lub kontuzję! Przykład: 'Jagiellonia Białystok tylko zremisowała 1:1 z portugalską Santą Clarą i skomplikowała sobie sytuację w pucharach.'\n"
+            f"- ZDANIE 2-3 (KLUCZOWY KONKRET): Podaj najważniejszy szczegół z artykułu (kto strzelił gola, w której minucie, ile kosztuje transfer, co powiedział trener).\n"
+            f"- ZDANIE 4 (PYTANIE DO WIDZA): Krótkie, konkretne pytanie na koniec, np. 'Czy z taką grą mają szansę na awans? Napisz w komentarzu!'\n"
+            f"- ZAKAZ wspominania o zdjęciach, źródłach, agencjach prasowych, emotikonach czy hashtagach.\n\n"
             f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z jedenastoma polami:\n"
             f'- "title": konkretny nagłówek na stronę www po polsku (max 75 znaków)\n'
             f'- "summary": pełne 1-2 zdania po polsku z głównym faktem (max 150 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
-            f'- "carousel_hook": mocny, emocjonalny hook (max 42 znaki)\n'
+            f'- "carousel_hook": konkretny nagłówek bez lania wody (max 42 znaki)\n'
             f'- "carousel_facts": lista 3 krótkich punktów z faktami (każdy max 85 znaków)\n'
-            f'- "carousel_question": polaryzujące pytanie do kibiców (max 75 znaków)\n'
-            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (30-38 słów, zero źródeł zdjęć, zero hashtagów i emotikonów)\n'
-            f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to mocny hook z emoji, potem 2-3 konkretne zdania z kulisami/liczbami pod wyszukiwarkę TikToka, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
+            f'- "carousel_question": konkretne pytanie do kibiców (max 75 znaków)\n'
+            f'- "voiceover_script": konkretny, mówiony tekst lektora mówiący WPROST o co chodzi od 1. zdania (32-42 słowa)\n'
+            f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to konkretny news z emoji, potem 2-3 zdania z kulisami/liczbami, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
             f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
             f'- "people": lista do 3 PEŁNYCH imion i nazwisk (imię + nazwisko!) głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
@@ -1397,50 +1398,55 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
         payload = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.75}
+            "generationConfig": {"temperature": 0.45}
         }).encode('utf-8')
 
         for model_name in models_list:
             api_url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-            try:
-                req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
-                with urllib.request.urlopen(req, timeout=25) as res:
-                    data = json.loads(res.read().decode('utf-8'))
-                    raw_reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    raw_reply = re.sub(r'^```json\s*|\s*```$', '', raw_reply, flags=re.IGNORECASE).strip()
-                    parsed = json.loads(raw_reply)
+            for attempt in range(2):
+                try:
+                    req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json'})
+                    with urllib.request.urlopen(req, timeout=25) as res:
+                        data = json.loads(res.read().decode('utf-8'))
+                        raw_reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        raw_reply = re.sub(r'^```json\s*|\s*```$', '', raw_reply, flags=re.IGNORECASE).strip()
+                        parsed = json.loads(raw_reply)
 
-                    pl_title = strip_article_noise(parsed.get("title", ""))
-                    pl_summary = strip_article_noise(parsed.get("summary", ""))
-                    paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
-                    carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title[:42]
-                    carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
-                    carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
-                    voiceover_script = _sanitize_voiceover_script(parsed.get("voiceover_script", ""))
-                    tiktok_caption = (parsed.get("tiktok_caption") or "").strip()
-                    x_post = (parsed.get("x_post") or "").strip()
-                    people_list = parsed.get("people", [])
-                    if isinstance(people_list, str):
-                        people_list = [people_list] if people_list else []
-                    topic_name = parsed.get("topic", "")
+                        pl_title = strip_article_noise(parsed.get("title", ""))
+                        pl_summary = strip_article_noise(parsed.get("summary", ""))
+                        paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
+                        carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title[:42]
+                        carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
+                        carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
+                        voiceover_script = _sanitize_voiceover_script(parsed.get("voiceover_script", ""))
+                        tiktok_caption = (parsed.get("tiktok_caption") or "").strip()
+                        x_post = (parsed.get("x_post") or "").strip()
+                        people_list = parsed.get("people", [])
+                        if isinstance(people_list, str):
+                            people_list = [people_list] if people_list else []
+                        topic_name = parsed.get("topic", "")
 
-                    if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
-                        html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
-                        if len(carousel_facts) < 3:
-                            carousel_facts = (paragraphs + [pl_summary])[:3]
-                        if not voiceover_script:
-                            voiceover_script = _sanitize_voiceover_script(f"{carousel_hook}! {' '.join(carousel_facts[:2])} {carousel_question}")
-                        print(f"SUKCES Gemini ({model_name}): {pl_title}")
-                        return (
-                            pl_title, pl_summary, html_body, tiktok_caption, x_post,
-                            people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
-                        )
-            except urllib.error.HTTPError as he:
-                print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
-                if he.code == 429:
-                    time.sleep(4)
-            except Exception as e:
-                print(f"Błąd Gemini ({model_name}): {e}")
+                        if pl_title and pl_summary and not looks_english(pl_title) and not looks_english(pl_summary):
+                            html_body = "".join(f"<p>{p}</p>" for p in paragraphs) if paragraphs else f"<p>{pl_summary}</p>"
+                            if len(carousel_facts) < 3:
+                                carousel_facts = (paragraphs + [pl_summary])[:3]
+                            if not voiceover_script:
+                                voiceover_script = _sanitize_voiceover_script(f"{pl_title}. {' '.join(carousel_facts[:2])} {carousel_question}")
+                            print(f"SUKCES Gemini ({model_name}): {pl_title}")
+                            return (
+                                pl_title, pl_summary, html_body, tiktok_caption, x_post,
+                                people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
+                            )
+                    break
+                except urllib.error.HTTPError as he:
+                    print(f"Błąd HTTP Gemini ({model_name}): {he.code}")
+                    if he.code == 429 and attempt == 0:
+                        time.sleep(5)
+                        continue
+                    break
+                except Exception as e:
+                    print(f"Błąd Gemini ({model_name}): {e}")
+                    break
 
     print(f"Używam awaryjnego tłumaczenia PL dla: {orig_title}")
     pl_title = strip_article_noise(translate_chunk_to_pl(orig_title))
@@ -1449,13 +1455,14 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
         pl_title = strip_article_noise(translate_chunk_to_pl(orig_title))
 
     pl_full = strip_article_noise(fallback_translate_to_pl(cleaned_source_text[:800]))
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if len(s.strip()) > 20 and s.strip()[-1] in ".!?"]
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if len(s.strip()) > 25 and s.strip()[-1] in ".!?"]
     pl_summary = " ".join(sentences[:2])[:170].rsplit(".", 1)[0] + "." if sentences else f"{pl_title}."
     html_body = "".join(f"<p>{s}</p>" for s in sentences[:4]) or f"<p>{pl_summary}</p>"
     fallback_facts = sentences[:3] if sentences else [pl_summary]
-    fallback_q = "Co o tym myślisz? Napisz w komentarzu!"
-    core_fact = sentences[0] if sentences else ""
-    fallback_vo = _sanitize_voiceover_script(f"Nikt się tego nie spodziewał! {pl_title}. {core_fact} {fallback_q}")
+    fallback_q = "Co o tym sądzisz? Napisz w komentarzu!"
+    # Zero wymyślonych okrzyków ("Nikt się tego nie spodziewał") — mówimy wprost tytuł + 2 pierwsze zdania z artykułu!
+    lead_facts = " ".join(sentences[:2]) if sentences else ""
+    fallback_vo = _sanitize_voiceover_script(f"{pl_title}. {lead_facts} {fallback_q}")
 
     entities = extract_english_entities(f"{orig_title} {pl_title}")
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
