@@ -730,7 +730,7 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR VIRALOWEGO WIDEO 5-SCENOWEGO TIKTOK + LEKTOR =================
+# ================= GENERATOR NOWOCZESNEGO MONTAŻU TV/TIKTOK + LEKTOR =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -741,7 +741,7 @@ def load_font_safe(size, bold=True):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
 
-def load_white_logo(target_height=46):
+def load_white_logo(target_height=44):
     logo_img = None
     try:
         if os.path.exists(LOGO_PATH):
@@ -792,9 +792,9 @@ def fit_summary_cleanly(summary_text, max_chars=155):
 
 def _enhance_sports_photo(img):
     rgb = img.convert("RGB")
-    rgb = ImageEnhance.Contrast(rgb).enhance(1.13)
-    rgb = ImageEnhance.Color(rgb).enhance(1.15)
-    rgb = ImageEnhance.Sharpness(rgb).enhance(1.20)
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.14)
+    rgb = ImageEnhance.Color(rgb).enhance(1.16)
+    rgb = ImageEnhance.Sharpness(rgb).enhance(1.22)
     return rgb.convert("RGBA")
 
 def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Unsplash (CC0)", W=1080, H=1920):
@@ -827,13 +827,13 @@ def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Uns
         blurred_bg = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
         left_b = max(0, (fill_w - W) // 2)
         blurred_bg = blurred_bg.crop((left_b, 0, left_b + W, H)).filter(ImageFilter.GaussianBlur(radius=24))
-        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 135)))
+        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 130)))
 
         fg_w = W
         fg_h = int(fg_w / bg_ratio)
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
 
-        paste_y = 148
+        paste_y = 140
         blurred_bg.paste(fg, (0, paste_y))
 
         fade_mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -864,28 +864,37 @@ def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Uns
     bg = bg.crop((left, top, left + W, min(new_h, top + H)))
     return bg, actual_credit
 
-def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=5):
+def _draw_lower_third_gradient(W, H, top_y=640):
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    for y in range(240):
+        d.line([(0, y), (W, y)], fill=(6, 8, 14, int(210 * (1 - y / 240))))
+    for y in range(top_y, H):
+        ratio = min(1.0, (y - top_y) / 600)
+        d.line([(0, y), (W, y)], fill=(8, 10, 18, int(252 * (ratio ** 1.15))))
+    return ov
+
+def _draw_top_bar_and_segments(canvas, draw, badge_rgb, active_idx, total=5):
     W = canvas.width
-    text_start_x = 64
-    logo_img = load_white_logo(target_height=46)
+    text_start_x = 60
+    logo_img = load_white_logo(target_height=44)
     if logo_img:
-        canvas.paste(logo_img, (64, 58), logo_img)
-        text_start_x = 64 + logo_img.width + 16
+        canvas.paste(logo_img, (60, 56), logo_img)
+        text_start_x = 60 + logo_img.width + 14
 
-    font_brand = load_font_safe(38, bold=True)
-    draw.text((text_start_x, 60), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
-    pitch_w = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
-    draw.text((text_start_x + pitch_w + 10, 60), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
+    font_brand = load_font_safe(36, bold=True)
+    draw.text((text_start_x, 58), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
+    pw = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
+    draw.text((text_start_x + pw + 8, 58), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
 
-    dot_r = 7
-    gap = 12
-    total_w = total_slides * (dot_r * 2) + (total_slides - 1) * gap
-    start_x = W - 64 - total_w
-    cy = 82
-    for i in range(total_slides):
-        cx = start_x + i * (dot_r * 2 + gap) + dot_r
-        color = (*badge_rgb, 255) if i == slide_idx else (255, 255, 255, 95)
-        draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color)
+    seg_gap = 10
+    margin_x = 60
+    usable_w = W - margin_x * 2 - seg_gap * (total - 1)
+    seg_w = usable_w // total
+    for i in range(total):
+        sx = margin_x + i * (seg_w + seg_gap)
+        fill_col = (255, 230, 0, 255) if i == active_idx else ((*badge_rgb, 230) if i < active_idx else (255, 255, 255, 80))
+        draw.rounded_rectangle([(sx, 28), (sx + seg_w, 36)], radius=4, fill=fill_col)
 
 def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text, backup_url=None, backup_credit="Unsplash (CC0)"):
     W, H = 1080, 1920
@@ -896,157 +905,116 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     )
 
     output_paths = []
+    font_badge = load_font_safe(25, bold=True)
+    font_source = load_font_safe(18, bold=False)
+    credit_short = (actual_credit or source_name)[:34]
 
-    # ==================== SLAJD 1: VIRAL HOOK ====================
-    s1 = base_bg.copy()
-    ov1 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d_ov1 = ImageDraw.Draw(ov1)
-    for y in range(280):
-        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(215 * (1 - y / 280))))
-    for y in range(620, H):
-        ratio = min(1.0, (y - 620) / 760)
-        d_ov1.line([(0, y), (W, y)], fill=(8, 8, 12, int(252 * (ratio ** 1.2))))
-    s1 = Image.alpha_composite(s1, ov1)
+    # ==================== SLAJD 1: VIRAL HOOK (TV LOWER THIRD) ====================
+    s1 = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=640))
     d1 = ImageDraw.Draw(s1)
+    _draw_top_bar_and_segments(s1, d1, badge_rgb, active_idx=0, total=5)
 
-    _draw_header_and_dots(s1, d1, badge_rgb, slide_idx=0, total_slides=5)
-
-    font_hook = load_font_safe(70, bold=True)
-    wrapped_hook = textwrap.wrap(hook_title.upper(), width=19)[:4]
-    hook_h = len(wrapped_hook) * 86
-    hook_bottom = H - 510
+    font_hook = load_font_safe(68, bold=True)
+    wrapped_hook = textwrap.wrap(hook_title.upper(), width=19)[:3]
+    hook_h = len(wrapped_hook) * 82
+    hook_bottom = H - 590
     hook_top = hook_bottom - hook_h
-    badge_top = hook_top - 84
+    badge_top = hook_top - 76
 
-    font_badge = load_font_safe(26, bold=True)
     pilne_txt = "⚡ PILNE"
-    p_box = d1.textbbox((0, 0), pilne_txt, font=font_badge)
-    p_w = (p_box[2] - p_box[0]) + 40
-    d1.rounded_rectangle([(64, badge_top), (64 + p_w, badge_top + 54)], radius=14, fill=(220, 38, 38, 255))
-    d1.text((84, badge_top + 12), pilne_txt, font=font_badge, fill=(255, 255, 255, 255))
+    p_w = d1.textbbox((0, 0), pilne_txt, font=font_badge)[2] + 38
+    d1.rounded_rectangle([(60, badge_top), (60 + p_w, badge_top + 50)], radius=12, fill=(220, 38, 38, 255))
+    d1.text((79, badge_top + 11), pilne_txt, font=font_badge, fill=(255, 255, 255, 255))
 
-    b_box = d1.textbbox((0, 0), badge_label, font=font_badge)
-    b_w = (b_box[2] - b_box[0]) + 42
-    d1.rounded_rectangle([(64 + p_w + 16, badge_top), (64 + p_w + 16 + b_w, badge_top + 54)], radius=14, fill=(*badge_rgb, 255))
-    d1.text((85 + p_w + 16, badge_top + 12), badge_label, font=font_badge, fill=(255, 255, 255, 255))
+    b_w = d1.textbbox((0, 0), badge_label, font=font_badge)[2] + 40
+    d1.rounded_rectangle([(60 + p_w + 14, badge_top), (60 + p_w + 14 + b_w, badge_top + 50)], radius=12, fill=(*badge_rgb, 255))
+    d1.text((80 + p_w + 14, badge_top + 11), badge_label, font=font_badge, fill=(255, 255, 255, 255))
 
-    d1.rectangle([(64, hook_top + 8), (76, hook_top + hook_h - 8)], fill=(255, 230, 0, 255))
-    curr_y = hook_top
+    d1.rectangle([(60, hook_top + 6), (72, hook_top + hook_h - 6)], fill=(255, 230, 0, 255))
+    cy = hook_top
     for line in wrapped_hook:
-        d1.text((100, curr_y + 4), line, font=font_hook, fill=(0, 0, 0, 220))
-        d1.text((98, curr_y), line, font=font_hook, fill=(255, 255, 255, 255))
-        curr_y += 86
+        d1.text((94, cy + 4), line, font=font_hook, fill=(0, 0, 0, 230))
+        d1.text((92, cy), line, font=font_hook, fill=(255, 255, 255, 255))
+        cy += 82
 
-    credit_short = (actual_credit or source_name)[:36]
-    rf_font = load_font_safe(18, bold=False)
-    d1.text((64, hook_bottom + 24), f"Źródło: {source_name}  •  Foto: {credit_short}", font=rf_font, fill=(185, 185, 200, 225))
-
+    d1.text((60, hook_bottom + 18), f"Źródło: {source_name}  •  Foto: {credit_short}", font=font_source, fill=(190, 195, 210, 220))
     p1 = "slajd_1_hook.png"
     s1.convert("RGB").save(p1, "PNG", optimize=True)
     output_paths.append(p1)
 
-    # ==================== SLAJDY 2, 3, 4: POJEDYNCZE KARTY FAKTÓW ====================
+    # ==================== SLAJDY 2, 3, 4: ZDJĘCIE NA ŻYWO + DOLNY PASEK FAKTÓW ====================
     clean_facts = [strip_article_noise(f) for f in (facts_list or []) if strip_article_noise(f)][:3]
     while len(clean_facts) < 3:
-        clean_facts.append("Pełne kulisy oraz statystyki znajdziesz bezpośrednio na portalu PITCHZONE.PL.")
+        clean_facts.append("Pełne kulisy oraz statystyki znajdziesz na portalu PITCHZONE.PL.")
 
-    fact_labels = ["KLUCZOWY FAKT", "SZCZEGÓŁY SPRAWY", "CO DALEJ?"]
+    fact_tags = ["FAKT #1 • CO SIĘ STAŁO?", "FAKT #2 • KULISY SPRAWY", "FAKT #3 • CO DALEJ?"]
 
     for idx, fact_text in enumerate(clean_facts):
-        sf = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=14 + idx * 2))
-        dark_ov = Image.new("RGBA", (W, H), (10, 11, 18, 218))
-        sf = Image.alpha_composite(sf, dark_ov)
+        sf = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=620))
         df = ImageDraw.Draw(sf)
+        _draw_top_bar_and_segments(sf, df, badge_rgb, active_idx=idx + 1, total=5)
 
-        _draw_header_and_dots(sf, df, badge_rgb, slide_idx=idx + 1, total_slides=5)
-
-        card_top = 240
-        card_bottom = 1260
+        panel_top = 935
+        panel_bottom = 1350
         df.rounded_rectangle(
-            [(64, card_top), (W - 64, card_bottom)],
-            radius=34,
-            fill=(18, 20, 32, 248),
+            [(56, panel_top), (W - 56, panel_bottom)],
+            radius=28,
+            fill=(14, 17, 28, 238),
             outline=(*badge_rgb, 240),
             width=4
         )
+        df.rounded_rectangle([(84, panel_top - 24), (84 + 380, panel_top + 24)], radius=12, fill=(*badge_rgb, 255))
+        df.text((104, panel_top - 13), fact_tags[idx], font=load_font_safe(23, bold=True), fill=(255, 255, 255, 255))
 
-        step_txt = f"0{idx + 1} / 03"
-        f_step = load_font_safe(30, bold=True)
-        sw = df.textbbox((0, 0), step_txt, font=f_step)[2]
-        df.rounded_rectangle([(104, card_top + 48), (104 + sw + 48, card_top + 108)], radius=16, fill=(*badge_rgb, 255))
-        df.text((128, card_top + 61), step_txt, font=f_step, fill=(255, 255, 255, 255))
+        f_fact = load_font_safe(46, bold=True)
+        wrapped_f = textwrap.wrap(fact_text, width=28)[:4]
+        text_block_h = len(wrapped_f) * 60
+        ty = panel_top + 48 + max(0, (panel_bottom - panel_top - 64 - text_block_h) // 2)
 
-        df.text((104 + sw + 70, card_top + 64), fact_labels[idx], font=load_font_safe(26, bold=True), fill=(255, 230, 0, 255))
-
-        f_big = load_font_safe(52, bold=True)
-        wrapped_big = textwrap.wrap(fact_text, width=23)[:8]
-        block_h = len(wrapped_big) * 68
-        ty = card_top + 155 + max(0, (720 - block_h) // 2)
-
-        for line in wrapped_big:
-            df.text((104, ty), line, font=f_big, fill=(255, 255, 255, 255))
-            ty += 68
-
-        df.line([(104, card_bottom - 95), (W - 104, card_bottom - 95)], fill=(255, 255, 255, 40), width=2)
-        df.text((104, card_bottom - 68), f"PITCHZONE.PL  •  {badge_label}", font=load_font_safe(24, bold=True), fill=(180, 185, 205, 235))
+        for line in wrapped_f:
+            df.text((88, ty + 3), line, font=f_fact, fill=(0, 0, 0, 210))
+            df.text((86, ty), line, font=f_fact, fill=(255, 255, 255, 255))
+            ty += 60
 
         pf = f"slajd_{idx + 2}_fakt.png"
         sf.convert("RGB").save(pf, "PNG", optimize=True)
         output_paths.append(pf)
 
-    # ==================== SLAJD 5: PYTANIE DO KIBICÓW + CTA ====================
-    s5 = base_bg.copy().filter(ImageFilter.GaussianBlur(radius=18))
-    dark_layer5 = Image.new("RGBA", (W, H), (8, 9, 15, 234))
-    s5 = Image.alpha_composite(s5, dark_layer5)
+    # ==================== SLAJD 5: WERDYKT KIBICÓW + ZDJĘCIE W TLE ====================
+    s5 = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=580))
     d5 = ImageDraw.Draw(s5)
+    _draw_top_bar_and_segments(s5, d5, badge_rgb, active_idx=4, total=5)
 
-    _draw_header_and_dots(s5, d5, badge_rgb, slide_idx=4, total_slides=5)
-
-    box_top = 215
-    box_bottom = 1090
+    q_top = 890
+    q_bottom = 1365
     d5.rounded_rectangle(
-        [(64, box_top), (W - 64, box_bottom)],
-        radius=34,
-        fill=(18, 20, 32, 248),
-        outline=(255, 230, 0, 240),
+        [(56, q_top), (W - 56, q_bottom)],
+        radius=28,
+        fill=(14, 17, 28, 242),
+        outline=(255, 230, 0, 245),
         width=4
     )
 
-    tag_txt = "🔥 WERDYKT KIBICÓW"
-    f_tag = load_font_safe(28, bold=True)
-    tw = d5.textbbox((0, 0), tag_txt, font=f_tag)[2]
-    d5.rounded_rectangle([((W - tw - 64) // 2, box_top + 48), ((W + tw + 64) // 2, box_top + 108)], radius=16, fill=(220, 38, 38, 255))
-    d5.text(((W - tw) // 2, box_top + 62), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
+    tag_txt = "🔥 WERDYKT KIBICÓW • DAJ ZNAĆ!"
+    tw = d5.textbbox((0, 0), tag_txt, font=font_badge)[2] + 44
+    d5.rounded_rectangle([((W - tw) // 2, q_top - 25), ((W + tw) // 2, q_top + 25)], radius=14, fill=(220, 38, 38, 255))
+    d5.text(((W - tw) // 2 + 22, q_top - 13), tag_txt, font=font_badge, fill=(255, 255, 255, 255))
 
     q_clean = strip_article_noise(question_text) or "Kto ma tu rację? Napisz swoje zdanie w komentarzu!"
-    f_q = load_font_safe(58, bold=True)
-    wrapped_q = textwrap.wrap(q_clean, width=20)[:6]
-    q_total_h = len(wrapped_q) * 74
-    qy = box_top + 145 + max(0, (560 - q_total_h) // 2)
+    f_q = load_font_safe(50, bold=True)
+    wrapped_q = textwrap.wrap(q_clean, width=25)[:4]
+    qh = len(wrapped_q) * 64
+    qy = q_top + 48 + max(0, (310 - qh) // 2)
 
     for line in wrapped_q:
         lw = d5.textbbox((0, 0), line, font=f_q)[2]
         d5.text(((W - lw) // 2, qy), line, font=f_q, fill=(255, 255, 255, 255))
-        qy += 74
+        qy += 64
 
-    d5.line([(130, box_bottom - 115), (W - 130, box_bottom - 115)], fill=(255, 255, 255, 45), width=2)
-    sub_q = "Napisz w komentarzu 👇  •  Obserwuj po więcej!"
-    f_subq = load_font_safe(28, bold=True)
-    sqw = d5.textbbox((0, 0), sub_q, font=f_subq)[2]
-    d5.text(((W - sqw) // 2, box_bottom - 84), sub_q, font=f_subq, fill=(255, 230, 0, 255))
-
-    cta_top = 1130
-    cta_bottom = 1310
-    d5.rounded_rectangle([(64, cta_top), (W - 64, cta_bottom)], radius=26, fill=(*badge_rgb, 255))
-    cta_main = "Pełny artykuł i tabele na PITCHZONE.PL"
-    f_ctam = load_font_safe(34, bold=True)
-    cmw = d5.textbbox((0, 0), cta_main, font=f_ctam)[2]
-    d5.text(((W - cmw) // 2, cta_top + 36), cta_main, font=f_ctam, fill=(255, 255, 255, 255))
-
-    cta_sub = "Link w bio • Najświeższe newsy ze świata piłki"
-    f_ctas = load_font_safe(25, bold=False)
-    csw = d5.textbbox((0, 0), cta_sub, font=f_ctas)[2]
-    d5.text(((W - csw) // 2, cta_top + 96), cta_sub, font=f_ctas, fill=(245, 245, 255, 255))
+    cta_txt = "Pełny artykuł i tabele na PITCHZONE.PL 👇"
+    f_cta = load_font_safe(28, bold=True)
+    cw = d5.textbbox((0, 0), cta_txt, font=f_cta)[2]
+    d5.text(((W - cw) // 2, q_bottom - 54), cta_txt, font=f_cta, fill=(255, 230, 0, 255))
 
     p5 = "slajd_5_dyskusja.png"
     s5.convert("RGB").save(p5, "PNG", optimize=True)
@@ -1073,7 +1041,7 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
     curr = []
     for w in words:
         curr.append(w)
-        if len(curr) >= 3 or (len(curr) >= 2 and w[-1] in ".!?,;:"):
+        if len(curr) >= 2 or (len(curr) >= 1 and w[-1] in ".!?,;:"):
             chunks.append(curr)
             curr = []
     if curr:
@@ -1089,31 +1057,31 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: TikTokPop,DejaVu Sans,80,&H0000E6FF,&H00FFFFFF,&H00000000,&H96000000,"
-        "-1,0,0,0,100,100,1.5,0,1,8,4,2,70,70,290,1\n\n"
+        "Style: TikTokPop,DejaVu Sans,84,&H0000E6FF,&H00FFFFFF,&H00000000,&HB0000000,"
+        "-1,0,0,0,100,100,1.5,0,1,9,5,2,65,65,360,1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
 
     total_chars = sum(len(" ".join(c)) for c in chunks) or 1
-    usable_dur = max(2.0, total_duration - 0.25)
-    curr_t = 0.04
+    usable_dur = max(2.0, total_duration - 0.20)
+    curr_t = 0.03
     events = []
 
     for idx, word_list in enumerate(chunks, start=1):
         raw_str = " ".join(word_list).upper()
-        seg_dur = max(0.50, usable_dur * (len(raw_str) / total_chars))
+        seg_dur = max(0.36, usable_dur * (len(raw_str) / total_chars))
         end_t = min(total_duration, curr_t + seg_dur)
         if idx == len(chunks):
-            end_t = max(end_t, total_duration - 0.04)
+            end_t = max(end_t, total_duration - 0.03)
 
         upper_words = [w.upper() for w in word_list]
-        if len(upper_words) >= 2:
-            styled_text = " ".join(upper_words[:-1]) + r" {\c&H00FFFFFF&}" + upper_words[-1] + r"{\c&H0000E6FF&}"
+        if len(upper_words) == 2:
+            styled_text = r"{\c&H00FFFFFF&}" + upper_words[0] + r" {\c&H0000E6FF&}" + upper_words[1]
         else:
-            styled_text = upper_words[0]
+            styled_text = r"{\c&H0000E6FF&}" + upper_words[0]
 
-        pop_tag = r"{\fscx90\fscy90\t(0,85,\fscx104\fscy104)\t(85,160,\fscx100\fscy100)}"
+        pop_tag = r"{\fscx86\fscy86\t(0,65,\fscx106\fscy106)\t(65,130,\fscx100\fscy100)}"
         events.append(
             f"Dialogue: 0,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{styled_text}"
         )
@@ -1125,7 +1093,6 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
     return ass_path
 
 def _prepare_tts_pronunciation(text):
-    """Poprawia wymowę angielskich słów i skrótów przez polskiego lektora TTS."""
     s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', text or "")
     s = re.sub(r'https?://\S+', '', s)
     replacements = [
@@ -1218,14 +1185,14 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     else:
         audio_dur = 11.5
 
-    total_dur = max(9.5, audio_dur + 0.40)
-    fade_dur = 0.28
+    total_dur = max(9.5, audio_dur + 0.35)
 
     weights = [0.22, 0.19, 0.19, 0.19, 0.21]
-    durations = [max(1.9, total_dur * w + fade_dur) for w in weights]
+    durations = [max(1.7, total_dur * w) for w in weights]
+    total_dur = sum(durations)
 
     fps = 30
-    frames = [int(d * fps) for d in durations]
+    frames = [int(round(d * fps)) for d in durations]
 
     ass_path = _build_tiktok_ass_captions(display_script, total_dur, ass_path="napisy.ass")
 
@@ -1233,27 +1200,19 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
 
     zoom_exprs = [
-        f"[0:v]scale=2160:3840,zoompan=z='min(zoom+0.0024,1.20)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[0]}:s=1080x1920:fps={fps},format=yuv420p[v0];",
-        f"[1:v]scale=2160:3840,zoompan=z='min(zoom+0.0014,1.12)':x='iw/2-(iw/zoom/2)+sin(on/18)*18':y='ih/2-(ih/zoom/2)':d={frames[1]}:s=1080x1920:fps={fps},format=yuv420p[v1];",
-        f"[2:v]scale=2160:3840,zoompan=z='min(zoom+0.0014,1.12)':x='iw/2-(iw/zoom/2)-sin(on/18)*18':y='ih/2-(ih/zoom/2)':d={frames[2]}:s=1080x1920:fps={fps},format=yuv420p[v2];",
-        f"[3:v]scale=2160:3840,zoompan=z='min(zoom+0.0014,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+sin(on/18)*14':d={frames[3]}:s=1080x1920:fps={fps},format=yuv420p[v3];",
-        f"[4:v]scale=2160:3840,zoompan=z='min(zoom+0.0020,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[4]}:s=1080x1920:fps={fps},format=yuv420p[v4];",
+        f"[0:v]scale=2160:3840,zoompan=z='min(zoom+0.0028,1.22)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[0]}:s=1080x1920:fps={fps},format=yuv420p[v0];",
+        f"[1:v]scale=2160:3840,zoompan=z='1.14-0.0018*on':x='iw/2-(iw/zoom/2)+on*1.2':y='ih/2-(ih/zoom/2)':d={frames[1]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v1];",
+        f"[2:v]scale=2160:3840,zoompan=z='min(1.04+0.0020*on,1.18)':x='iw/2-(iw/zoom/2)-on*1.2':y='ih/2-(ih/zoom/2)':d={frames[2]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v2];",
+        f"[3:v]scale=2160:3840,zoompan=z='1.15-0.0018*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)-on*0.9':d={frames[3]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v3];",
+        f"[4:v]scale=2160:3840,zoompan=z='min(1.02+0.0025*on,1.20)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[4]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.10:color=white,format=yuv420p[v4];",
     ]
 
-    off1 = max(0.8, durations[0] - fade_dur)
-    off2 = max(1.6, off1 + durations[1] - fade_dur)
-    off3 = max(2.4, off2 + durations[2] - fade_dur)
-    off4 = max(3.2, off3 + durations[3] - fade_dur)
+    concat_and_fx = (
+        f"[v0][v1][v2][v3][v4]concat=n=5:v=1:a=0[vcat];"
+        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=14:color={hex_bar_color}:t=fill[vprog]"
+    )
 
-    transitions = [
-        f"[v0][v1]xfade=transition=smoothleft:duration={fade_dur:.2f}:offset={off1:.2f}[vt1];",
-        f"[vt1][v2]xfade=transition=wiperight:duration={fade_dur:.2f}:offset={off2:.2f}[vt2];",
-        f"[vt2][v3]xfade=transition=smoothleft:duration={fade_dur:.2f}:offset={off3:.2f}[vt3];",
-        f"[vt3][v4]xfade=transition=slideup:duration={fade_dur:.2f}:offset={off4:.2f}[vbase];",
-        f"[vbase]drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog]"
-    ]
-
-    filter_parts = zoom_exprs + transitions
+    filter_parts = zoom_exprs + [concat_and_fx]
     last_label = "vprog"
 
     if ass_path and os.path.exists(ass_path):
@@ -1261,13 +1220,27 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
         filter_parts.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
         last_label = "vout"
 
+    c1_ms = int(durations[0] * 1000)
+    c2_ms = int((durations[0] + durations[1]) * 1000)
+    c3_ms = int((durations[0] + durations[1] + durations[2]) * 1000)
+    c4_ms = int((durations[0] + durations[1] + durations[2] + durations[3]) * 1000)
+
+    sfx_filter = (
+        f";aevalsrc='0.35*sin(2*PI*(140-90*t)*t)*exp(-18*t)':s=44100:d=0.18[hit];"
+        f"[hit]asplit=4[h1][h2][h3][h4];"
+        f"[h1]adelay={c1_ms}|{c1_ms}[d1];"
+        f"[h2]adelay={c2_ms}|{c2_ms}[d2];"
+        f"[h3]adelay={c3_ms}|{c3_ms}[d3];"
+        f"[h4]adelay={c4_ms}|{c4_ms}[d4];"
+        f"[d1][d2][d3][d4]amix=inputs=4:normalize=0[sfx]"
+    )
+    filter_parts.append(sfx_filter)
+
     has_bg_music = os.path.exists(BG_MUSIC_PATH)
     if has_bg_music:
-        filter_parts.append(";[5:a]loudnorm=I=-16:TP=-1.5:LRA=11[voice];[6:a]volume=0.12[bgm];[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]")
-        audio_map = "[aout]"
+        filter_parts.append(";[5:a]loudnorm=I=-15:TP=-1.5:LRA=11[voice];[6:a]volume=0.13[bgm];[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]")
     else:
-        filter_parts.append(";[5:a]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-        audio_map = "[aout]"
+        filter_parts.append(";[5:a]loudnorm=I=-15:TP=-1.5:LRA=11[voice];[voice][sfx]amix=inputs=2:duration=first:normalize=0[aout]")
 
     filter_complex = "".join(filter_parts)
 
@@ -1286,15 +1259,15 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     cmd.extend([
         "-filter_complex", filter_complex,
         "-map", f"[{last_label}]",
-        "-map", audio_map,
-        "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-map", "[aout]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest",
         output_video
     ])
 
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-VIRAL-5SCEN] Wygenerowano dynamiczne wideo ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-TV-CUT] Wygenerowano dynamiczny montaż z efektami flash & SFX ({total_dur:.1f}s): {output_video}")
     return output_video
 
 def fetch_source_facts_and_og_image(url, fallback_summary):
