@@ -33,6 +33,7 @@ BG_MUSIC_PATH = "bg_music.mp3"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or "TX3LPaxmHKxFdv7VOQHJ"
 
 VOICE_NAME = "pl-PL-MarekNeural"
 VOICE_RATE = "+24%"
@@ -424,7 +425,7 @@ def detect_category(title, full_text="", default_cat=None):
 
     if default_cat != "EKS" and has_polish_player_abroad(title, full_text):
         return "PL_ABROAD", CATEGORY_META["PL_ABROAD"][0], CATEGORY_META["PL_ABROAD"][1]
-    
+
     if re.search(r'\b(liga mistrzów|champions league|ucl)\b', t_title) or re.search(r'\b(liga mistrzów|champions league|ucl)\b', t):
         return "CL", CATEGORY_META["CL"][0], CATEGORY_META["CL"][1]
     if re.search(r'\b(liga europy|europa league|uel)\b', t_title) or re.search(r'\b(liga europy|europa league|uel)\b', t):
@@ -482,7 +483,7 @@ def detect_category(title, full_text="", default_cat=None):
         if default_cat == "EKS" and "ekstraklas" not in t and "liga" not in t:
             return "OTHER", CATEGORY_META["OTHER"][0], CATEGORY_META["OTHER"][1]
         return default_cat, CATEGORY_META[default_cat][0], CATEGORY_META[default_cat][1]
-        
+
     return "OTHER", CATEGORY_META["OTHER"][0], CATEGORY_META["OTHER"][1]
 
 def clean_html(raw_html):
@@ -847,7 +848,6 @@ def _render_transparent_caption_card(
         space_px = 24 if w2 else 0
         w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
 
-        # Jeśli para słów jest szersza niż 920px, renderujemy w 2 wyśrodkowanych liniach
         if w2 and (w1_px + space_px + w2_px) > 920:
             f_cap = load_font_safe(74, bold=True)
             b1 = draw.textbbox((0, 0), w1, font=f_cap)
@@ -989,36 +989,132 @@ def _prepare_tts_pronunciation(text):
     s = re.sub(r'\s+', ' ', s).strip()
     return s
 
-def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
+def _synthesize_elevenlabs_tts_with_timings(script_text, audio_path="lektor.mp3"):
+    """
+    Generuje ultranaturalny polski głos przez ElevenLabs (eleven_flash_v2_5)
+    oraz pobiera z API dokładne znaczniki czasu każdego wypowiedzianego słowa!
+    """
     if not ELEVENLABS_API_KEY:
-        return False
-    voice_id = "TX3LPaxmHKxFdv7VOQHJ"
-    url = f"{BASE_PREFIX}api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+        print("[TTS-INFO] Brak ELEVENLABS_API_KEY w env — używam Edge-TTS")
+        return False, []
+
+    url = f"{BASE_PREFIX}api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}/with-timestamps"
     payload = json.dumps({
         "text": script_text,
-        "model_id": "eleven_multilingual_v2",
-        "voice_settings": {"stability": 0.35, "similarity_boost": 0.80, "style": 0.55}
+        "model_id": "eleven_flash_v2_5",
+        "language_code": "pl",
+        "voice_settings": {
+            "stability": 0.40,
+            "similarity_boost": 0.80,
+            "style": 0.50,
+            "use_speaker_boost": True
+        }
     }).encode("utf-8")
+
     req = urllib.request.Request(
         url,
         data=payload,
         headers={
             "xi-api-key": ELEVENLABS_API_KEY,
             "Content-Type": "application/json",
-            "Accept": "audio/mpeg"
+            "Accept": "application/json"
         }
     )
     try:
         with urllib.request.urlopen(req, timeout=25) as res:
-            with open(audio_path, "wb") as f:
-                f.write(res.read())
-        return True
-    except Exception:
-        return False
+            data = json.loads(res.read().decode("utf-8"))
+            audio_b64 = data.get("audio_base64", "")
+            if not audio_b64:
+                print("[TTS-ELEVENLABS-WARN] Puste audio_base64 — przełączam na Edge-TTS")
+                return False, []
 
-async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
+            with open(audio_path, "wb") as f:
+                f.write(base64.b64decode(audio_b64))
+
+            align = data.get("alignment") or {}
+            chars = align.get("characters") or []
+            starts = align.get("character_start_times_seconds") or []
+            ends = align.get("character_end_times_seconds") or []
+
+            word_timings = []
+            curr_word = ""
+            w_start = None
+            w_end = None
+
+            for ch, st, en in zip(chars, starts, ends):
+                if ch.isspace():
+                    if curr_word:
+                        word_timings.append({"word": curr_word, "start": w_start, "end": w_end})
+                        curr_word = ""
+                        w_start = None
+                else:
+                    if w_start is None:
+                        w_start = float(st)
+                    w_end = float(en)
+                    curr_word += ch
+
+            if curr_word:
+                word_timings.append({"word": curr_word, "start": w_start, "end": w_end})
+
+            print(f"[TTS-ELEVENLABS-OK] Wygenerowano lektora ElevenLabs ({len(word_timings)} słów zsynchronizowanych)")
+            return True, word_timings
+    except urllib.error.HTTPError as he:
+        err_msg = he.read().decode("utf-8", errors="ignore")
+        print(f"[TTS-ELEVENLABS-ERR] HTTP {he.code}: {err_msg[:300]} — przełączam awaryjnie na Edge-TTS")
+        return False, []
+    except Exception as e:
+        print(f"[TTS-ELEVENLABS-ERR] {e} — przełączam awaryjnie na Edge-TTS")
+        return False, []
+
+async def _synthesize_polish_tts_with_timings_async(script_text, audio_path="lektor.mp3"):
     communicate = edge_tts.Communicate(script_text, VOICE_NAME, rate=VOICE_RATE, pitch=VOICE_PITCH)
-    await communicate.save(audio_path)
+    word_timings = []
+    with open(audio_path, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                start_s = chunk["offset"] / 10_000_000.0
+                dur_s = chunk["duration"] / 10_000_000.0
+                word_timings.append({
+                    "word": chunk["text"],
+                    "start": start_s,
+                    "end": start_s + dur_s
+                })
+    return word_timings
+
+def _build_synchronized_caption_segments(display_script, raw_timings, audio_dur):
+    display_words = [w.strip() for w in display_script.split() if w.strip()]
+    if not display_words:
+        return [(["PITCHZONE", "NEWS"], 0.0, audio_dur)]
+
+    n = len(display_words)
+    if len(raw_timings) >= max(3, int(n * 0.55)):
+        mapped_times = []
+        m = len(raw_timings)
+        for i in range(n):
+            j = min(m - 1, int(round(i * (m - 1) / max(1, n - 1)))) if n > 1 else 0
+            mapped_times.append((raw_timings[j]["start"], raw_timings[j]["end"]))
+    else:
+        total_chars = sum(max(2, len(w)) for w in display_words)
+        cur = 0.0
+        mapped_times = []
+        for w in display_words:
+            dur = audio_dur * (max(2, len(w)) / total_chars)
+            mapped_times.append((cur, cur + dur))
+            cur += dur
+
+    segments = []
+    for i in range(0, n, 2):
+        pair = display_words[i:i+2]
+        seg_start = 0.0 if i == 0 else mapped_times[i][0]
+        if i + 2 < n:
+            seg_end = max(seg_start + 0.16, mapped_times[i + 2][0])
+        else:
+            seg_end = max(seg_start + 0.25, audio_dur)
+        segments.append((pair, seg_start, seg_end))
+
+    return segments
 
 def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_text="NEWS", credit_label="", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     if not broll_paths or len(broll_paths) < 4:
@@ -1027,8 +1123,9 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     display_script = _sanitize_voiceover_script(voiceover_script)
     spoken_script = _prepare_tts_pronunciation(display_script)
 
-    if not _synthesize_elevenlabs_tts(spoken_script, audio_path=audio_path):
-        asyncio.run(_synthesize_polish_tts_async(spoken_script, audio_path=audio_path))
+    el_ok, raw_timings = _synthesize_elevenlabs_tts_with_timings(spoken_script, audio_path=audio_path)
+    if not el_ok:
+        raw_timings = asyncio.run(_synthesize_polish_tts_with_timings_async(spoken_script, audio_path=audio_path))
 
     if not os.path.exists(audio_path) or os.path.getsize(audio_path) < 1000:
         print("BŁĄD TTS: Nie udało się wygenerować pliku audio lektora.")
@@ -1043,13 +1140,13 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     total_dur = max(8.5, audio_dur + 0.45)
     fps = 25
 
-    words = [w.strip() for w in display_script.split() if w.strip()]
-    word_pairs = [words[i:i+2] for i in range(0, len(words), 2)] or [["PITCHZONE", "NEWS"]]
+    caption_segments = _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
     accent_cycle = [(255, 214, 0), (255, 55, 75), (0, 225, 255), (0, 245, 135)]
 
     caption_pngs = []
-    for idx, pair in enumerate(word_pairs):
-        prog = (idx + 1) / len(word_pairs)
+    cap_durations = []
+    for idx, (pair, seg_start, seg_end) in enumerate(caption_segments):
+        prog = (idx + 1) / len(caption_segments)
         cap_img = _render_transparent_caption_card(
             pair, accent_cycle[idx % len(accent_cycle)],
             badge_text, cat_code, ticker_title, credit_label, prog
@@ -1057,9 +1154,10 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
         c_path = f"cap_overlay_{idx}.png"
         cap_img.save(c_path, "PNG")
         caption_pngs.append(c_path)
-
-    cap_clip_dur = audio_dur / len(caption_pngs)
-    cap_durations = [cap_clip_dur] * (len(caption_pngs) - 1) + [max(0.5, total_dur - cap_clip_dur * (len(caption_pngs) - 1))]
+        if idx < len(caption_segments) - 1:
+            cap_durations.append(max(0.16, seg_end - seg_start))
+        else:
+            cap_durations.append(max(0.45, total_dur - seg_start))
 
     num_bg = len(broll_paths)
     bg_clip_frames = max(20, int((total_dur * fps) / num_bg) + 1)
