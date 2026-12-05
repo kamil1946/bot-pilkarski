@@ -34,7 +34,6 @@ BG_MUSIC_PATH = "bg_music.mp3"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 
 VOICE_NAME = "pl-PL-MarekNeural"
 VOICE_RATE = "+20%"
@@ -56,6 +55,67 @@ FALLBACK_IMAGES = [
     BASE_PREFIX + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
 ]
 
+# Biała lista oficjalnych profili X oraz oficjalnych stron klubów/lig (zero portali newsowych!)
+OFFICIAL_CLUB_SOURCES = {
+    "arsenal": ("Arsenal", "https://www.arsenal.com/news"),
+    "liverpool": ("LFC", "https://www.liverpoolfc.com/news"),
+    "manchester city": ("ManCity", "https://www.mancity.com/news"),
+    "man city": ("ManCity", "https://www.mancity.com/news"),
+    "manchester united": ("ManUtd", "https://www.manutd.com/en/news"),
+    "man utd": ("ManUtd", "https://www.manutd.com/en/news"),
+    "chelsea": ("ChelseaFC", "https://www.chelseafc.com/en/news"),
+    "tottenham": ("SpursOfficial", "https://www.tottenhamhotspur.com/news/"),
+    "newcastle": ("NUFC", "https://www.newcastleunited.com/en/news"),
+    "aston villa": ("AVFCOfficial", "https://www.avfc.co.uk/news/"),
+    "west ham": ("WestHam", "https://www.whufc.com/news"),
+    "real madrid": ("realmadrid", "https://www.realmadrid.com/en-US/news"),
+    "real madryt": ("realmadrid", "https://www.realmadrid.com/en-US/news"),
+    "barcelona": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
+    "barca": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
+    "lewandowski": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
+    "szczęsny": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
+    "szczesny": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
+    "atletico": ("Atleti", "https://en.atleticodemadrid.com/listado-de-noticias"),
+    "atlético": ("Atleti", "https://en.atleticodemadrid.com/listado-de-noticias"),
+    "juventus": ("juventusfc", "https://www.juventus.com/en/news/"),
+    "inter": ("Inter", "https://www.inter.it/en/news"),
+    "zieliński": ("Inter", "https://www.inter.it/en/news"),
+    "zielinski": ("Inter", "https://www.inter.it/en/news"),
+    "ac milan": ("acmilan", "https://www.acmilan.com/en/news"),
+    "milan": ("acmilan", "https://www.acmilan.com/en/news"),
+    "napoli": ("sscnapoli", "https://sscnapoli.it/en/news/"),
+    "roma": ("OfficialASRoma", "https://www.asroma.com/en/news"),
+    "atalanta": ("Atalanta_BC", "https://en.atalanta.it/news"),
+    "bayern": ("FCBayern", "https://fcbayern.com/en/news"),
+    "borussia dortmund": ("BVB", "https://www.bvb.de/eng/News"),
+    "dortmund": ("BVB", "https://www.bvb.de/eng/News"),
+    "leverkusen": ("bayer04fussball", "https://www.bayer04.de/en-us/news"),
+    "bayer": ("bayer04fussball", "https://www.bayer04.de/en-us/news"),
+    "psg": ("PSG_inside", "https://en.psg.fr/teams/first-team/news"),
+    "legia": ("LegiaWarszawa", "https://legia.com/pilka-nozna/aktualnosci"),
+    "lech": ("LechPoznan", "https://www.lechpoznan.pl/aktualnosci,2.html"),
+    "raków": ("Rakow1921", "https://rakow.com/aktualnosci"),
+    "rakow": ("Rakow1921", "https://rakow.com/aktualnosci"),
+    "jagiellonia": ("Jagiellonia1920", "https://jagiellonia.pl/aktualnosci/"),
+    "pogoń": ("PogonSzczecin", "https://pogonszczecin.pl/newsy"),
+    "pogon": ("PogonSzczecin", "https://pogonszczecin.pl/newsy"),
+    "widzew": ("RTS_Widzew_Lodz", "https://widzew.com/aktualnosci/"),
+    "reprezentacja polski": ("LaczyNasPilka", "https://www.laczynaspilka.pl/aktualnosci"),
+    "ekstraklasa": ("_Ekstraklasa_", "https://www.ekstraklasa.org/aktualnosci"),
+    "liga mistrzów": ("ChampionsLeague", "https://www.uefa.com/uefachampionsleague/news/"),
+    "champions league": ("ChampionsLeague", "https://www.uefa.com/uefachampionsleague/news/"),
+    "premier league": ("premierleague", "https://www.premierleague.com/news"),
+    "la liga": ("LaLiga", "https://www.laliga.com/en-GB/news"),
+    "serie a": ("SerieA", "https://www.legaseriea.it/en"),
+    "bundesliga": ("Bundesliga_EN", "https://www.bundesliga.com/en/bundesliga/news"),
+}
+
+NITTER_RSS_MIRRORS = [
+    "https://nitter.poast.org",
+    "https://nitter.privacydev.net",
+    "https://xcancel.com",
+]
+
 POLISH_PLAYERS_ABROAD = [
     "lewandowsk", "szczęsn", "szczesn", "zielińsk", "zielinsk", "zalewsk",
     "kiwior", "matty cash", "bednarek", "bułka", "bulka", "skorupsk",
@@ -66,98 +126,6 @@ POLISH_PLAYERS_ABROAD = [
     "puchacz", "kozłowsk", "kozlowsk", "karbownik", "głuszek", "oiędzk",
     "oyedele", "marczuk", "skarżyńsk", "szymkowiak"
 ]
-
-CLUB_STADIUM_MAP = {
-    "arsenal": "Emirates Stadium",
-    "liverpool": "Anfield",
-    "manchester city": "City of Manchester Stadium",
-    "man city": "City of Manchester Stadium",
-    "manchester united": "Old Trafford",
-    "man utd": "Old Trafford",
-    "chelsea": "Stamford Bridge",
-    "tottenham": "Tottenham Hotspur Stadium",
-    "newcastle": "St James' Park",
-    "aston villa": "Villa Park",
-    "west ham": "London Stadium",
-    "everton": "Goodison Park",
-    "brighton": "Falmer Stadium",
-    "fulham": "Craven Cottage",
-    "crystal palace": "Selhurst Park",
-    "brentford": "Brentford Community Stadium",
-    "nottingham": "City Ground",
-    "wolves": "Molineux Stadium",
-    "wolverhampton": "Molineux Stadium",
-    "bournemouth": "Dean Court",
-    "leicester": "King Power Stadium",
-    "real madrid": "Santiago Bernabéu Stadium",
-    "real madryt": "Santiago Bernabéu Stadium",
-    "bernabeu": "Santiago Bernabéu Stadium",
-    "barcelona": "Camp Nou",
-    "barca": "Camp Nou",
-    "atletico": "Metropolitano Stadium",
-    "atlético": "Metropolitano Stadium",
-    "sevilla": "Ramón Sánchez Pizjuán Stadium",
-    "real betis": "Estadio Benito Villamarín",
-    "betis": "Estadio Benito Villamarín",
-    "real sociedad": "Anoeta Stadium",
-    "athletic bilbao": "San Mamés Stadium (2013)",
-    "athletic club": "San Mamés Stadium (2013)",
-    "villarreal": "Estadio de la Cerámica",
-    "valencia": "Mestalla Stadium",
-    "girona": "Estadi Montilivi",
-    "celta": "Balaídos",
-    "juventus": "Juventus Stadium",
-    "inter": "San Siro",
-    "ac milan": "San Siro",
-    "milan": "San Siro",
-    "napoli": "Stadio Diego Armando Maradona",
-    "roma": "Stadio Olimpico",
-    "lazio": "Stadio Olimpico",
-    "atalanta": "Stadio Atleti Azzurri d'Italia",
-    "fiorentina": "Stadio Artemio Franchi",
-    "bologna": "Stadio Renato Dall'Ara",
-    "torino": "Stadio Olimpico Grande Torino",
-    "como": "Stadio Giuseppe Sinigaglia",
-    "bayern": "Allianz Arena",
-    "borussia dortmund": "Westfalenstadion",
-    "dortmund": "Westfalenstadion",
-    "leverkusen": "BayArena",
-    "bayer": "BayArena",
-    "leipzig": "Red Bull Arena (Leipzig)",
-    "lipsk": "Red Bull Arena (Leipzig)",
-    "eintracht": "Waldstadion (Frankfurt)",
-    "frankfurt": "Waldstadion (Frankfurt)",
-    "stuttgart": "MHPArena",
-    "wolfsburg": "Volkswagen Arena",
-    "werder": "Weserstadion",
-    "freiburg": "Europa-Park Stadion",
-    "borussia mönchengladbach": "Borussia-Park",
-    "legia": "Polish Army Stadium",
-    "lech": "Poznań Stadium",
-    "raków": "Miejski Stadion Piłkarski Raków",
-    "rakow": "Miejski Stadion Piłkarski Raków",
-    "jagiellonia": "Białystok City Stadium",
-    "pogoń": "Stadion Miejski im. Floriana Krygiera",
-    "pogon": "Stadion Miejski im. Floriana Krygiera",
-    "śląsk": "Wrocław Stadium",
-    "slask": "Wrocław Stadium",
-    "górnik": "Ernest Pohl Stadium",
-    "gornik": "Ernest Pohl Stadium",
-    "widzew": "Stadion Widzewa",
-    "cracovia": "Marshal Józef Piłsudski Stadium",
-    "wisła": "Henryk Reyman Stadium",
-    "wisla": "Henryk Reyman Stadium",
-    "reprezentacja polski": "Stadion Narodowy, Warsaw",
-    "poland": "Stadion Narodowy, Warsaw",
-    "psg": "Parc des Princes",
-    "paris saint-germain": "Parc des Princes",
-    "benfica": "Estádio da Luz",
-    "sporting": "Estádio José Alvalade",
-    "porto": "Estádio do Dragão",
-    "ajax": "Johan Cruyff Arena",
-    "celtic": "Celtic Park",
-    "rangers": "Ibrox Stadium",
-}
 
 CATEGORY_META = {
     "PL_ABROAD": ("Polacy za granicą", "bg-red-700", (185, 28, 28)),
@@ -183,8 +151,6 @@ DEDUP_STOPWORDS = {
     "confirmed", "boss", "manager", "coach", "striker", "defender", "midfielder",
     "player", "star", "club", "team", "game", "match", "season", "league"
 }
-
-OLD_YEARS_PATTERN = re.compile(r'\b(200\d|201\d|2020|2021|2022)\b')
 
 def sanitize_url(raw_url):
     u = (raw_url or "").strip()
@@ -411,13 +377,6 @@ def extract_english_entities(orig_title):
     results.sort(key=lambda x: (-len(x.split()), -len(x)))
     return results[:6]
 
-def find_club_stadium_from_text(combined_text):
-    lower = (combined_text or "").lower()
-    for club_key, stadium_name in CLUB_STADIUM_MAP.items():
-        if re.search(r'\b' + re.escape(club_key) + r'\b', lower):
-            return stadium_name
-    return None
-
 def is_football_article(title, full_text=""):
     t = (title + " " + full_text[:400]).lower()
     spam_keywords = [
@@ -525,232 +484,118 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= SILNIK ZDJĘĆ (WIELE ZDJĘĆ DO MONTAŻU + WIKIMEDIA NA WWW) =================
-def is_valid_photo_url(url):
-    if not url:
-        return False
-    lower = url.lower()
-    bad_tokens = [
-        "flag", "logo", "crest", "kit_", "icon", "map", "diagram",
-        "signature", "trophy", "cartoon", "caricature", "drawing",
-        "stadium_plan", "lineup", "formation", ".svg", ".gif",
-        "award", "medal", "jersey", "shirt", "boots", "ball_only",
-        "cropped", "headshot", "passport", "mugshot", "coat_of_arms"
-    ]
-    if any(bad in lower for bad in bad_tokens):
-        return False
-    return any(ext in lower for ext in [".jpg", ".jpeg", ".png", ".webp"])
-
-def _score_commons_candidate(title, meta_date, width, height, club_hint=""):
-    score = 0
-    combined = f"{title} {meta_date}".lower()
-
-    if "2026" in combined:
-        score += 140
-    elif "2025" in combined:
-        score += 120
-    elif "2024" in combined:
-        score += 95
-    elif "2023" in combined:
-        score += 30
-
-    if OLD_YEARS_PATTERN.search(combined):
-        score -= 120
-
-    action_words = ["vs", "match", "playing", "goal", "celebrat", "action", "stadium", "arena", "champions", "league", "cup", "final"]
-    if any(aw in combined for aw in action_words):
-        score += 55
-
-    boring_words = ["press_conference", "interview", "signing", "presentation", "training", "bench", "portrait"]
-    if any(bw in combined for bw in boring_words):
-        score -= 35
-
-    if club_hint and len(club_hint.strip()) > 2:
-        club_words = [w.lower() for w in club_hint.split() if len(w) > 3]
-        if any(cw in combined for cw in club_words):
-            score += 55
-
-    if width and width >= 1100:
-        score += 30
-    elif width and width < 750:
-        score -= 40
-
-    if height and width:
-        ratio = height / max(1, width)
-        if ratio >= 1.1:
-            score += 45
-        elif ratio >= 0.75:
-            score += 20
-
-    return score
-
-def fetch_wikimedia_commons_image(query_term, club_hint="", prefer_recent=True):
-    if not query_term or len(query_term.strip()) < 3:
-        return None, None
-    params = urllib.parse.urlencode({
-        "action": "query",
-        "format": "json",
-        "generator": "search",
-        "gsrsearch": f"filetype:bitmap {query_term.strip()}",
-        "gsrnamespace": "6",
-        "gsrlimit": "20",
-        "prop": "imageinfo",
-        "iiprop": "url|size|extmetadata",
-        "iiurlwidth": "1400"
-    })
-    url = f"{BASE_PREFIX}commons.wikimedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=9) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            pages = data.get("query", {}).get("pages", {})
-            candidates = []
-
-            for page in pages.values():
-                info = page.get("imageinfo", [{}])[0]
-                thumb_url = info.get("thumburl") or info.get("url")
-                width = info.get("thumbwidth") or info.get("width") or 0
-                height = info.get("thumbheight") or info.get("height") or 0
-                page_title = page.get("title", "")
-
-                if not is_valid_photo_url(thumb_url) or not is_valid_photo_url(page_title):
-                    continue
-                if width and width < 650:
-                    continue
-
-                meta = info.get("extmetadata", {})
-                date_val = clean_html(meta.get("DateTimeOriginal", {}).get("value", ""))
-                score = _score_commons_candidate(page_title, date_val, width, height, club_hint=club_hint)
-
-                license_name = meta.get("LicenseShortName", {}).get("value", "CC BY-SA")
-                artist_raw = meta.get("Artist", {}).get("value", "Wikimedia Commons")
-                artist_clean = clean_html(artist_raw)[:38].strip() or "Wikimedia Commons"
-                candidates.append((score, thumb_url, f"Fot. {artist_clean} ({license_name})"))
-
-            if candidates:
-                candidates.sort(key=lambda x: x[0], reverse=True)
-                best_score, best_url, best_credit = candidates[0]
-                if not prefer_recent or best_score >= 30:
-                    return best_url, best_credit
-    except Exception:
-        pass
+# ================= DARMOWY RADAR OFICJALNYCH PROFILI X + STRON KLUBÓW (ZERO PORTALI!) =================
+def _match_official_club_source(combined_text):
+    lower = (combined_text or "").lower()
+    for key, (x_handle, official_url) in OFFICIAL_CLUB_SOURCES.items():
+        if re.search(r'\b' + re.escape(key) + r'\b', lower):
+            return x_handle, official_url
     return None, None
 
-def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=False):
-    if not query_term or len(query_term.strip()) < 3:
-        return None, None
-    params = urllib.parse.urlencode({
-        "action": "query",
-        "format": "json",
-        "generator": "search",
-        "gsrsearch": query_term.strip(),
-        "gsrlimit": "5",
-        "prop": "pageimages|extracts",
-        "exintro": "1",
-        "explaintext": "1",
-        "exsentences": "2",
-        "pithumbsize": "1400",
-        "pilicense": "free"
-    })
-    url = f"{BASE_PREFIX}{lang}.wikipedia.org/w/api.php?{params}"
-    headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
+def _fetch_fresh_photos_from_official_x(x_handle, max_photos=4):
+    """Pobiera aktualne zdjęcia z oficjalnego konta klubu/ligi na X przez darmowe RSS/syndication (bez kluczy API)."""
+    if not x_handle:
+        return []
+    found = []
+    bad_tokens = ("emoji", "profile_images", "banner", "1x1", "pixel", ".svg", ".gif")
+
+    # 1. Publiczny darmowy syndication timeline X
+    syndication_url = f"https://syndication.twitter.com/srv/timeline-profile/screen-name/{x_handle}"
     try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            pages = data.get("query", {}).get("pages", {})
-            sorted_pages = sorted(pages.values(), key=lambda x: x.get("index", 99))
-            for page in sorted_pages:
-                thumb = page.get("thumbnail", {}).get("source")
-                page_image_name = page.get("pageimage", "")
-                extract = (page.get("extract") or "").lower()
-
-                if not thumb or not is_valid_photo_url(thumb) or not is_valid_photo_url(page_image_name):
-                    continue
-
-                if require_football_context:
-                    football_words = ["football", "soccer", "midfielder", "striker", "defender", "goalkeeper", "manager", "coach", "piłkarz", "trener", "klub"]
-                    if not any(w in extract for w in football_words):
-                        continue
-
-                return thumb, "Wikimedia Commons (CC)"
+        req = urllib.request.Request(syndication_url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        })
+        with urllib.request.urlopen(req, timeout=10) as res:
+            page_data = res.read().decode("utf-8", errors="ignore")
+            media_urls = re.findall(r'https://pbs\.twimg\.com/media/[A-Za-z0-9_-]+(?:\?[^"\'\\]+|\.(?:jpg|png|webp))', page_data)
+            for mu in media_urls:
+                clean_m = html.unescape(mu).replace("\\/", "/")
+                if "name=" not in clean_m and "?" not in clean_m:
+                    clean_m += "?format=jpg&name=large"
+                if not any(b in clean_m.lower() for b in bad_tokens) and clean_m not in found:
+                    found.append(clean_m)
+                if len(found) >= max_photos:
+                    return found
     except Exception:
         pass
-    return None, None
 
-def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
-    person_candidates = []
-    for p in (people_list or []):
-        if p and len(p.strip()) > 2:
-            person_candidates.append(p.strip())
-
-    for entity in extract_english_entities(f"{orig_title} {pl_title}"):
-        if entity not in person_candidates:
-            person_candidates.append(entity)
-
-    club_clean = (club_or_topic or "").strip()
-    seen_persons = set()
-
-    for person in person_candidates:
-        key = person.lower()
-        if key in seen_persons:
+    # 2. Darmowe lustra RSS Nitter dla oficjalnego profilu
+    for mirror in NITTER_RSS_MIRRORS:
+        rss_u = f"{mirror}/{x_handle}/rss"
+        try:
+            req = urllib.request.Request(rss_u, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=8) as res:
+                rss_txt = res.read().decode("utf-8", errors="ignore")
+                imgs = re.findall(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', rss_txt, flags=re.IGNORECASE)
+                for im in imgs:
+                    clean_im = html.unescape(im)
+                    if not any(b in clean_im.lower() for b in bad_tokens) and clean_im not in found:
+                        found.append(clean_im)
+                    if len(found) >= max_photos:
+                        return found
+        except Exception:
             continue
-        seen_persons.add(key)
 
-        recent_queries = [f"{person} 2026", f"{person} 2025", f"{person} 2024"]
-        if club_clean and club_clean.lower() != key:
-            recent_queries.insert(0, f"{person} {club_clean}")
+    return found
 
-        for rq in recent_queries:
-            img, credit = fetch_wikimedia_commons_image(rq, club_hint=club_clean, prefer_recent=True)
-            if img:
-                return img, credit
+def _fetch_fresh_photos_from_official_club_site(official_url, max_photos=4):
+    """Pobiera najnowsze zdjęcia bezpośrednio z oficjalnej strony klubu/federacji (np. arsenal.com, fcbarcelona.com)."""
+    if not official_url:
+        return []
+    found = []
+    bad_tokens = ("logo", "icon", "sprite", "avatar", "sponsor", "partner", "badge", "crest", "1x1", "pixel", ".svg", ".gif")
+    try:
+        req = urllib.request.Request(official_url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        })
+        with urllib.request.urlopen(req, timeout=10) as res:
+            html_txt = res.read().decode("utf-8", errors="ignore")
+            imgs = re.findall(r'<img[^>]+(?:src|data-src)=["\'](https?://[^"\']+)["\']', html_txt, flags=re.IGNORECASE)
+            for im in imgs:
+                clean_im = sanitize_url(html.unescape(im))
+                if any(b in clean_im.lower() for b in bad_tokens):
+                    continue
+                if any(ext in clean_im.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
+                    if clean_im not in found:
+                        found.append(clean_im)
+                if len(found) >= max_photos:
+                    break
+    except Exception:
+        pass
+    return found
 
-        img, credit = fetch_wikimedia_commons_image(f"{person} football match", club_hint=club_clean, prefer_recent=False)
-        if img:
-            return img, credit
+def collect_official_fresh_photos(orig_title, pl_title, people_list, topic_name, fallback_idx=0):
+    """
+    Zbiera aktualne zdjęcia 'tu i teraz' WYŁĄCZNIE z oficjalnych profili X klubów/lig oraz oficjalnych stron klubowych.
+    Zwraca listę krotek: [(url, source_credit), ...]
+    """
+    combined = f"{orig_title} {pl_title} {' '.join(people_list or [])} {topic_name}"
+    x_handle, official_url = _match_official_club_source(combined)
 
-        for q in (f"{person} footballer", f"{person} football manager", person):
-            img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
-            if img:
-                return img, credit
-
-    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_clean}")
-    if stadium_name:
-        img, credit = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
-        if img:
-            return img, credit
-
-    fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
-    return fallback_url, "Unsplash (CC0)"
-
-def collect_video_photo_pool(article_images, legal_img_url, people_list, club_or_topic, orig_title="", pl_title=""):
     pool = []
-    for u in (article_images or []):
-        if u and u not in pool:
-            pool.append(u)
-    if legal_img_url and legal_img_url not in pool:
-        pool.append(legal_img_url)
+    if x_handle:
+        x_photos = _fetch_fresh_photos_from_official_x(x_handle, max_photos=4)
+        for u in x_photos:
+            pool.append((u, f"X / @{x_handle}"))
+        if x_photos:
+            print(f"[FOTO-OFICJALNE-X] Pobrano {len(x_photos)} aktualnych zdjęć z @{x_handle}")
 
-    for person in (people_list or [])[:3]:
-        img, _ = fetch_wikimedia_commons_image(f"{person} 2026", club_hint=club_or_topic, prefer_recent=False)
-        if img and img not in pool:
-            pool.append(img)
-        if len(pool) >= 5:
-            break
+    if len(pool) < 4 and official_url:
+        domain_label = re.sub(r'^https?://(www\.)?', '', official_url).split('/')[0]
+        club_photos = _fetch_fresh_photos_from_official_club_site(official_url, max_photos=4)
+        for u in club_photos:
+            if not any(existing[0] == u for existing in pool):
+                pool.append((u, domain_label))
+        if club_photos:
+            print(f"[FOTO-OFICJALNE-KLUB] Pobrano {len(club_photos)} zdjęć z {domain_label}")
 
-    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_or_topic}")
-    if stadium_name and len(pool) < 6:
-        s_img, _ = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
-        if s_img and s_img not in pool:
-            pool.append(s_img)
-
-    for fb in FALLBACK_IMAGES:
+    # Bezpieczne darmowe zdjęcia CC0 (Unsplash) jako uzupełnienie, jeśli klub nie udostępnił wystarczającej liczby fotek
+    for i in range(len(FALLBACK_IMAGES)):
         if len(pool) >= 4:
             break
-        if fb not in pool:
-            pool.append(fb)
+        fb = FALLBACK_IMAGES[(fallback_idx + i) % len(FALLBACK_IMAGES)]
+        if not any(existing[0] == fb for existing in pool):
+            pool.append((fb, "Unsplash (CC0)"))
 
     return pool[:6]
 
@@ -821,7 +666,7 @@ def _enhance_sports_photo(img):
     rgb = ImageEnhance.Sharpness(rgb).enhance(1.25)
     return rgb.convert("RGBA")
 
-def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920, crop_mode="center"):
+def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, W=1080, H=1920, crop_mode="center"):
     bg = _enhance_sports_photo(raw_img)
     if crop_mode == "closeup":
         cw = int(bg.width * 0.72)
@@ -902,26 +747,33 @@ def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920
     draw.rounded_rectangle([(W - 54 - p_w, 50), (W - 54, 94)], radius=22, fill=(18, 20, 32, 220), outline=(*badge_rgb, 240), width=3)
     draw.text((W - 54 - p_w + 16, 59), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
+    # Dyskretny podpis oficjalnego źródła zdjęcia na samym dole ekranu
+    if credit_label:
+        f_cred = load_font_safe(20, bold=False)
+        cred_txt = f"Foto: {credit_label}"
+        cw = draw.textbbox((0, 0), cred_txt, font=f_cred)[2]
+        draw.text(((W - cw) // 2, H - 72), cred_txt, font=f_cred, fill=(210, 215, 225, 195))
+
     return canvas
 
-def generate_dopamine_broll_frames(photo_urls, badge_text, cat_code):
-    loaded_photos = []
-    for u in photo_urls:
+def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code):
+    loaded_items = []
+    for u, cred in photo_pool_with_credits:
         try:
-            loaded_photos.append(download_image_rgba(u))
+            loaded_items.append((download_image_rgba(u), cred))
         except Exception:
             continue
-        if len(loaded_photos) >= 5:
+        if len(loaded_items) >= 5:
             break
 
-    if not loaded_photos:
-        loaded_photos.append(Image.new("RGBA", (1080, 1920), (14, 16, 28, 255)))
+    if not loaded_items:
+        loaded_items.append((Image.new("RGBA", (1080, 1920), (14, 16, 28, 255)), "PitchZone"))
 
     broll_paths = []
     for i in range(8):
-        src_img = loaded_photos[i % len(loaded_photos)]
+        src_img, cred = loaded_items[i % len(loaded_items)]
         mode = "closeup" if (i % 2 == 1) else "center"
-        frame = _render_fullscreen_broll_frame(src_img, badge_text, cat_code, crop_mode=mode)
+        frame = _render_fullscreen_broll_frame(src_img, cred, badge_text, cat_code, crop_mode=mode)
         out_p = f"broll_{i}.png"
         frame.convert("RGB").save(out_p, "PNG", optimize=True)
         broll_paths.append(out_p)
@@ -1003,15 +855,12 @@ def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass
     return ass_path
 
 def _sanitize_voiceover_script(text):
-    """Gwarantuje, że lektor mówi wyłącznie czyste zdania sportowe bez źródeł zdjęć i z pełnym zakończeniem."""
     s = strip_article_noise(text or "")
     s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', s)
     s = re.sub(r'https?://\S+', '', s)
-    # Usuwamy ewentualne dopiski po tłumaczeniu o źródle/podpisie zdjęcia
     s = re.sub(r'(?:Źródło\s*zdjęcia|Podpis\s*pod\s*zdjęciem|Autor\s*zdjęcia|Fotografia|Zdjęcie)\s*:?[^.!?]*[.!?]?', ' ', s, flags=re.IGNORECASE)
     s = re.sub(r'\s+', ' ', s).strip()
 
-    # Dzielimy na pełne zdania i odrzucamy ewentualny urwany fragment bez znaku interpunkcyjnego na końcu
     raw_sentences = re.split(r'(?<=[.!?])\s+', s)
     clean_sentences = []
     for sent in raw_sentences:
@@ -1109,7 +958,6 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr or "")
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
 
-    # Dodajemy 0.65s zapasu na końcu, żeby ostatnie słowo lektora NIGDY nie zostało ucięte
     total_dur = max(9.5, audio_dur + 0.65)
     num_clips = 8
     fps = 30
@@ -1199,11 +1047,11 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     ])
 
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-DOPAMINA-8CUT] Wygenerowano czysty montaż B-Roll ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-OFICJALNE-8CUT] Wygenerowano montaż z oficjalnych źródeł ({total_dur:.1f}s): {output_video}")
     return output_video
 
-def fetch_source_facts_and_images(url, fallback_summary):
-    article_images = []
+def fetch_source_text_only(url, fallback_summary):
+    """Pobiera WYŁĄCZNIE tekst faktów (zero zdjęć ze stron portali newsowych)."""
     try:
         clean_u = sanitize_url(url)
         req = urllib.request.Request(clean_u, headers={
@@ -1212,32 +1060,6 @@ def fetch_source_facts_and_images(url, fallback_summary):
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
 
-        bad_img_tokens = ("logo", "default", "placeholder", "icon", "avatar", "brand", "bbc_sport", "site-icon", "emoji", "spinner", "pixel", "1x1", ".svg", ".gif")
-
-        og_patterns = [
-            r'<meta[^>]+(?:property|name)=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
-            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']og:image["\']',
-            r'<meta[^>]+(?:property|name)=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
-        ]
-        for pat in og_patterns:
-            m = re.search(pat, page_html, flags=re.IGNORECASE)
-            if m:
-                cand = sanitize_url(html.unescape(m.group(1)))
-                if cand.startswith("http") and not any(b in cand.lower() for b in bad_img_tokens):
-                    if cand not in article_images:
-                        article_images.append(cand)
-
-        img_tags = re.findall(r'<img[^>]+(?:src|data-src)=["\'](https?://[^"\']+)["\']', page_html, flags=re.IGNORECASE)
-        for src in img_tags:
-            cand = sanitize_url(html.unescape(src))
-            if not any(b in cand.lower() for b in bad_img_tokens):
-                if any(ext in cand.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
-                    if cand not in article_images:
-                        article_images.append(cand)
-            if len(article_images) >= 5:
-                break
-
-        # Usuwamy podpisy pod zdjęciami (figcaption) oraz skrypty przed wyjęciem akapitów
         page_html = re.sub(r'<(script|style|nav|header|footer|button|aside|figcaption)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
         raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
 
@@ -1257,10 +1079,10 @@ def fetch_source_facts_and_images(url, fallback_summary):
                 break
 
         if paragraphs:
-            return "\n".join(paragraphs), article_images
+            return "\n".join(paragraphs)
     except Exception as e:
         print(f"Nie udało się odczytać źródła {url}: {e}")
-    return clean_html(fallback_summary), article_images
+    return clean_html(fallback_summary)
 
 def get_available_flash_models():
     if not GEMINI_API_KEY:
@@ -1602,7 +1424,7 @@ def check_news():
                         if new_sent_count > 0:
                             time.sleep(4)
 
-                        source_context, article_images = fetch_source_facts_and_images(link, rss_summary)
+                        source_context = fetch_source_text_only(link, rss_summary)
                         (
                             pl_title, pl_summary, pl_html_body, tiktok_caption, x_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
@@ -1619,21 +1441,19 @@ def check_news():
                             sent_links.add(link)
                             continue
 
-                        legal_img_url, legal_img_credit = get_legal_article_image(
-                            people_list, topic_name, orig_title=orig_title, pl_title=pl_title, index=new_sent_count
-                        )
                         cat_code, badge_text, badge_color = detect_category(
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
 
-                        photo_pool = collect_video_photo_pool(
-                            article_images, legal_img_url, people_list, topic_name, orig_title=orig_title, pl_title=pl_title
+                        photo_pool_with_credits = collect_official_fresh_photos(
+                            orig_title, pl_title, people_list, topic_name, fallback_idx=new_sent_count
                         )
+                        main_img_url, main_img_credit = photo_pool_with_credits[0]
 
                         broll_paths = []
                         video_path = None
                         try:
-                            broll_paths = generate_dopamine_broll_frames(photo_pool, badge_text, cat_code)
+                            broll_paths = generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code)
                             video_path = generate_voiced_video(broll_paths, voiceover_script, cat_code=cat_code)
                         except Exception as ge:
                             print(f"Błąd generowania wideo z lektorem: {ge}")
@@ -1657,8 +1477,8 @@ def check_news():
                             "badgeColor": badge_color,
                             "time": now_str,
                             "source": f"Na podstawie: {source}",
-                            "img": legal_img_url,
-                            "imgCredit": legal_img_credit,
+                            "img": main_img_url,
+                            "imgCredit": main_img_credit,
                             "title": pl_title,
                             "summary": pl_summary,
                             "content": f"{pl_html_body}<p class='pt-3 border-t border-gray-100 dark:border-border text-xs text-gray-400'>Podsumowanie faktów opracowane na podstawie publikacji {source}. <a href='{link}' target='_blank' rel='noopener' class='text-purple-500 font-bold underline ml-1'>Przeczytaj oryginalny artykuł →</a></p>"
