@@ -688,16 +688,11 @@ def _is_real_photo_not_logo(rgba_img):
     return True
 
 def _clean_tv_thumbnail_right_side(rgba_img):
-    """
-    Jeśli zdjęcie pochodzi z miniatury Sky Sports / BBC z niebieskim banerem 'Highlights' po prawej stronie,
-    przycina czystą lewą część z piłkarzem.
-    """
     w, h = rgba_img.size
     if w < 600:
         return rgba_img
     right_strip = rgba_img.convert("RGB").crop((int(w * 0.72), 0, w, h)).resize((40, 40))
     pixels = list(right_strip.getdata())
-    # Wykrywamy jednolity niebieski lub bardzo ciemny panel po prawej stronie miniatury TV
     blue_panel = sum(1 for r, g, b in pixels if b > 140 and r < 40 and g < 110)
     if (blue_panel / len(pixels)) > 0.45:
         return rgba_img.crop((0, 0, int(w * 0.62), h))
@@ -740,7 +735,6 @@ def _enhance_sports_photo(img):
     return rgb.convert("RGBA")
 
 def _render_clean_photo_layer(raw_img, W=1080, H=1920, crop_mode="center"):
-    """Renderuje TYLKO tło ze zdjęciem (bez napisów, żeby zoompan poruszał zdjęciem, a nie napisami!)."""
     bg = _enhance_sports_photo(raw_img)
     if crop_mode == "closeup":
         cw = int(bg.width * 0.74)
@@ -770,7 +764,7 @@ def _render_clean_photo_layer(raw_img, W=1080, H=1920, crop_mode="center"):
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
         fg = fg.crop(((fg_w - W) // 2, 0, (fg_w - W) // 2 + W, fg_h))
 
-        paste_y = max(150, (H - fg_h) // 2 - 110)
+        paste_y = max(150, (H - fg_h) // 2 - 140)
         blurred.paste(fg, (0, paste_y))
 
         mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -801,16 +795,20 @@ def _render_clean_photo_layer(raw_img, W=1080, H=1920, crop_mode="center"):
     dg = ImageDraw.Draw(grad)
     for y in range(210):
         dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(205 * (1 - y / 210))))
-    for y in range(1120, H):
-        r = min(1.0, (y - 1120) / 560)
-        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(242 * (r ** 1.3))))
+    for y in range(1140, H):
+        r = min(1.0, (y - 1140) / 540)
+        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(245 * (r ** 1.3))))
     return Image.alpha_composite(canvas, grad)
 
 def _render_transparent_caption_card(
     caption_words, highlight_color, badge_text, cat_code,
     ticker_text, credit_label, progress_ratio, W=1080, H=1920
 ):
-    """Tworzy przezroczystą nakładkę PNG z logo, napisami TikTok i paskiem TV (nakładaną PO zoompan, więc nigdy nie ucieka!)."""
+    """
+    Tworzy przezroczystą nakładkę PNG w stylu viralowych rolek:
+    - Czyste, grube litery z czarnym obrysem i cieniem (BEZ ciemnego pudełka!)
+    - Umieszczone na y=1365 (tuż pod głównym kadrem zdjęcia, nad paskiem TV — zero zasłaniania piłkarzy!).
+    """
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
@@ -838,38 +836,48 @@ def _render_transparent_caption_card(
     draw.rounded_rectangle([(W - 54 - p_w, 50), (W - 54, 94)], radius=22, fill=(18, 20, 32, 230), outline=(*badge_rgb, 255), width=3)
     draw.text((W - 54 - p_w + 16, 59), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    # 3. Środkowe napisy TikTok (zawsze wyśrodkowane i czytelne!)
+    # 3. Czyste napisy TikTok (bez tła, gruby czarny obrys + cień, pozycja y=1365 pod zdjęciem!)
     if caption_words:
-        f_cap = load_font_safe(78, bold=True)
         w1 = caption_words[0].upper()
         w2 = caption_words[1].upper() if len(caption_words) > 1 else ""
 
+        f_cap = load_font_safe(84, bold=True)
         b1 = draw.textbbox((0, 0), w1, font=f_cap)
         w1_px = b1[2] - b1[0]
-        space_px = 22 if w2 else 0
+        space_px = 24 if w2 else 0
         w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
 
-        if (w1_px + space_px + w2_px) > 940:
-            f_cap = load_font_safe(60, bold=True)
+        # Jeśli para słów jest szersza niż 920px, renderujemy w 2 wyśrodkowanych liniach
+        if w2 and (w1_px + space_px + w2_px) > 920:
+            f_cap = load_font_safe(74, bold=True)
             b1 = draw.textbbox((0, 0), w1, font=f_cap)
-            w1_px = b1[2] - b1[0]
-            w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
+            b2 = draw.textbbox((0, 0), w2, font=f_cap)
+            x1 = (W - (b1[2] - b1[0])) // 2
+            x2 = (W - (b2[2] - b2[0])) // 2
+            y1 = 1320
+            y2 = 1408
 
-        total_w = w1_px + space_px + w2_px
-        start_x = (W - total_w) // 2
-        center_y = 1235
+            draw.text((x1 + 5, y1 + 6), w1, font=f_cap, fill=(0, 0, 0, 220))
+            draw.text((x2 + 5, y2 + 6), w2, font=f_cap, fill=(0, 0, 0, 220))
+            draw.text((x1, y1), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+            draw.text((x2, y2), w2, font=f_cap, fill=(*highlight_color, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+        else:
+            if w1_px > 940:
+                f_cap = load_font_safe(68, bold=True)
+                b1 = draw.textbbox((0, 0), w1, font=f_cap)
+                w1_px = b1[2] - b1[0]
+                w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
 
-        draw.rounded_rectangle(
-            [(max(40, start_x - 32), center_y - 20), (min(W - 40, start_x + total_w + 32), center_y + 106)],
-            radius=26,
-            fill=(6, 8, 16, 215),
-            outline=(*highlight_color, 235),
-            width=3
-        )
+            total_w = w1_px + space_px + w2_px
+            start_x = (W - total_w) // 2
+            pos_y = 1365
 
-        draw.text((start_x, center_y), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(0, 0, 0, 255))
-        if w2:
-            draw.text((start_x + w1_px + space_px, center_y), w2, font=f_cap, fill=(*highlight_color, 255), stroke_width=4, stroke_fill=(0, 0, 0, 255))
+            draw.text((start_x + 5, pos_y + 6), w1, font=f_cap, fill=(0, 0, 0, 220))
+            draw.text((start_x, pos_y), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+            if w2:
+                x2 = start_x + w1_px + space_px
+                draw.text((x2 + 5, pos_y + 6), w2, font=f_cap, fill=(0, 0, 0, 220))
+                draw.text((x2, pos_y), w2, font=f_cap, fill=(*highlight_color, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
 
     # 4. Podpis źródła foto nad paskiem TV
     if credit_label:
@@ -1013,11 +1021,6 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     await communicate.save(audio_path)
 
 def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_text="NEWS", credit_label="", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    """
-    Składa wideo z dwóch oddzielnych warstw:
-    - Warstwa 1 (tło): dynamiczne zdjęcia z ruchem zoompan
-    - Warstwa 2 (HUD + napisy): zsynchronizowane pary słów zmieniające się co ~0.55s + pasek TV
-    """
     if not broll_paths or len(broll_paths) < 4:
         return None
 
@@ -1040,10 +1043,9 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     total_dur = max(8.5, audio_dur + 0.45)
     fps = 25
 
-    # 1. Przygotowujemy zsynchronizowane plansze napisów (po 2 słowa na planszę)
     words = [w.strip() for w in display_script.split() if w.strip()]
     word_pairs = [words[i:i+2] for i in range(0, len(words), 2)] or [["PITCHZONE", "NEWS"]]
-    accent_cycle = [(0, 230, 255), (255, 65, 95), (0, 255, 145), (255, 210, 0)]
+    accent_cycle = [(255, 214, 0), (255, 55, 75), (0, 225, 255), (0, 245, 135)]
 
     caption_pngs = []
     for idx, pair in enumerate(word_pairs):
@@ -1057,10 +1059,8 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
         caption_pngs.append(c_path)
 
     cap_clip_dur = audio_dur / len(caption_pngs)
-    # Ostatnia plansza zostaje do końca krótkiego wygaszenia
     cap_durations = [cap_clip_dur] * (len(caption_pngs) - 1) + [max(0.5, total_dur - cap_clip_dur * (len(caption_pngs) - 1))]
 
-    # 2. Konfigurujemy tło (ruchome zdjęcia)
     num_bg = len(broll_paths)
     bg_clip_frames = max(20, int((total_dur * fps) / num_bg) + 1)
     bg_clip_sec = bg_clip_frames / fps
@@ -1073,13 +1073,10 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     ]
 
     cmd = [ffmpeg_exe, "-y"]
-    # Wejścia 0..num_bg-1: zdjęcia tła
     for p in broll_paths:
         cmd.extend(["-loop", "1", "-t", f"{bg_clip_sec:.3f}", "-i", p])
-    # Wejścia num_bg..num_bg+len(caption_pngs)-1: plansze z napisami i HUD
     for c_p, c_d in zip(caption_pngs, cap_durations):
         cmd.extend(["-loop", "1", "-t", f"{c_d:.3f}", "-i", c_p])
-    # Wejście audio lektora
     audio_idx = num_bg + len(caption_pngs)
     cmd.extend(["-i", audio_path])
 
@@ -1098,7 +1095,6 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", badge_
     cap_concat = "".join(f"[cap{i}]" for i in range(len(caption_pngs)))
     filters.append(f"{cap_concat}concat=n={len(caption_pngs)}:v=1:a=0[cap_track];")
 
-    # Nakładamy napisy i HUD na ruchome zdjęcia!
     filters.append(f"[bg_track][cap_track]overlay=0:0:shortest=1,format=yuv420p[vout];")
     filters.append(f"[{audio_idx}:a]apad=pad_dur=0.45[aout]")
 
