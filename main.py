@@ -9,7 +9,6 @@ import re
 import html
 import time
 import io
-import textwrap
 import unicodedata
 import asyncio
 import subprocess
@@ -48,66 +47,59 @@ RSS_SOURCES = [
     ("Sky Sports", BASE_PREFIX + "www.skysports.com/rss/11095", "PL", 2),
 ]
 
-FALLBACK_IMAGES = [
-    BASE_PREFIX + "images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=80",
-    BASE_PREFIX + "images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80",
-    BASE_PREFIX + "images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80",
-    BASE_PREFIX + "images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=1200&q=80",
-]
-
-# Biała lista oficjalnych profili X oraz oficjalnych stron klubów/lig (zero portali newsowych!)
-OFFICIAL_CLUB_SOURCES = {
-    "arsenal": ("Arsenal", "https://www.arsenal.com/news"),
-    "liverpool": ("LFC", "https://www.liverpoolfc.com/news"),
-    "manchester city": ("ManCity", "https://www.mancity.com/news"),
-    "man city": ("ManCity", "https://www.mancity.com/news"),
-    "manchester united": ("ManUtd", "https://www.manutd.com/en/news"),
-    "man utd": ("ManUtd", "https://www.manutd.com/en/news"),
-    "chelsea": ("ChelseaFC", "https://www.chelseafc.com/en/news"),
-    "tottenham": ("SpursOfficial", "https://www.tottenhamhotspur.com/news/"),
-    "newcastle": ("NUFC", "https://www.newcastleunited.com/en/news"),
-    "aston villa": ("AVFCOfficial", "https://www.avfc.co.uk/news/"),
-    "west ham": ("WestHam", "https://www.whufc.com/news"),
-    "real madrid": ("realmadrid", "https://www.realmadrid.com/en-US/news"),
-    "real madryt": ("realmadrid", "https://www.realmadrid.com/en-US/news"),
-    "barcelona": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
-    "barca": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
-    "lewandowski": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
-    "szczęsny": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
-    "szczesny": ("FCBarcelona", "https://www.fcbarcelona.com/en/news"),
-    "atletico": ("Atleti", "https://en.atleticodemadrid.com/listado-de-noticias"),
-    "atlético": ("Atleti", "https://en.atleticodemadrid.com/listado-de-noticias"),
-    "juventus": ("juventusfc", "https://www.juventus.com/en/news/"),
-    "inter": ("Inter", "https://www.inter.it/en/news"),
-    "zieliński": ("Inter", "https://www.inter.it/en/news"),
-    "zielinski": ("Inter", "https://www.inter.it/en/news"),
-    "ac milan": ("acmilan", "https://www.acmilan.com/en/news"),
-    "milan": ("acmilan", "https://www.acmilan.com/en/news"),
-    "napoli": ("sscnapoli", "https://sscnapoli.it/en/news/"),
-    "roma": ("OfficialASRoma", "https://www.asroma.com/en/news"),
-    "atalanta": ("Atalanta_BC", "https://en.atalanta.it/news"),
-    "bayern": ("FCBayern", "https://fcbayern.com/en/news"),
-    "borussia dortmund": ("BVB", "https://www.bvb.de/eng/News"),
-    "dortmund": ("BVB", "https://www.bvb.de/eng/News"),
-    "leverkusen": ("bayer04fussball", "https://www.bayer04.de/en-us/news"),
-    "bayer": ("bayer04fussball", "https://www.bayer04.de/en-us/news"),
-    "psg": ("PSG_inside", "https://en.psg.fr/teams/first-team/news"),
-    "legia": ("LegiaWarszawa", "https://legia.com/pilka-nozna/aktualnosci"),
-    "lech": ("LechPoznan", "https://www.lechpoznan.pl/aktualnosci,2.html"),
-    "raków": ("Rakow1921", "https://rakow.com/aktualnosci"),
-    "rakow": ("Rakow1921", "https://rakow.com/aktualnosci"),
-    "jagiellonia": ("Jagiellonia1920", "https://jagiellonia.pl/aktualnosci/"),
-    "pogoń": ("PogonSzczecin", "https://pogonszczecin.pl/newsy"),
-    "pogon": ("PogonSzczecin", "https://pogonszczecin.pl/newsy"),
-    "widzew": ("RTS_Widzew_Lodz", "https://widzew.com/aktualnosci/"),
-    "reprezentacja polski": ("LaczyNasPilka", "https://www.laczynaspilka.pl/aktualnosci"),
-    "ekstraklasa": ("_Ekstraklasa_", "https://www.ekstraklasa.org/aktualnosci"),
-    "liga mistrzów": ("ChampionsLeague", "https://www.uefa.com/uefachampionsleague/news/"),
-    "champions league": ("ChampionsLeague", "https://www.uefa.com/uefachampionsleague/news/"),
-    "premier league": ("premierleague", "https://www.premierleague.com/news"),
-    "la liga": ("LaLiga", "https://www.laliga.com/en-GB/news"),
-    "serie a": ("SerieA", "https://www.legaseriea.it/en"),
-    "bundesliga": ("Bundesliga_EN", "https://www.bundesliga.com/en/bundesliga/news"),
+OFFICIAL_CLUB_X_HANDLES = {
+    "arsenal": "Arsenal",
+    "liverpool": "LFC",
+    "manchester city": "ManCity",
+    "man city": "ManCity",
+    "manchester united": "ManUtd",
+    "man utd": "ManUtd",
+    "chelsea": "ChelseaFC",
+    "tottenham": "SpursOfficial",
+    "newcastle": "NUFC",
+    "aston villa": "AVFCOfficial",
+    "west ham": "WestHam",
+    "real madrid": "realmadrid",
+    "real madryt": "realmadrid",
+    "barcelona": "FCBarcelona",
+    "barca": "FCBarcelona",
+    "lewandowski": "FCBarcelona",
+    "szczęsny": "FCBarcelona",
+    "szczesny": "FCBarcelona",
+    "atletico": "Atleti",
+    "atlético": "Atleti",
+    "juventus": "juventusfc",
+    "inter": "Inter",
+    "zieliński": "Inter",
+    "zielinski": "Inter",
+    "barella": "Inter",
+    "ac milan": "acmilan",
+    "milan": "acmilan",
+    "napoli": "sscnapoli",
+    "roma": "OfficialASRoma",
+    "atalanta": "Atalanta_BC",
+    "bayern": "FCBayern",
+    "borussia dortmund": "BVB",
+    "dortmund": "BVB",
+    "leverkusen": "bayer04fussball",
+    "bayer": "bayer04fussball",
+    "psg": "PSG_inside",
+    "legia": "LegiaWarszawa",
+    "lech": "LechPoznan",
+    "raków": "Rakow1921",
+    "rakow": "Rakow1921",
+    "jagiellonia": "Jagiellonia1920",
+    "pogoń": "PogonSzczecin",
+    "pogon": "PogonSzczecin",
+    "widzew": "RTS_Widzew_Lodz",
+    "reprezentacja polski": "LaczyNasPilka",
+    "ekstraklasa": "_Ekstraklasa_",
+    "liga mistrzów": "ChampionsLeague",
+    "champions league": "ChampionsLeague",
+    "premier league": "premierleague",
+    "la liga": "LaLiga",
+    "serie a": "SerieA",
+    "bundesliga": "Bundesliga_EN",
 }
 
 NITTER_RSS_MIRRORS = [
@@ -115,6 +107,16 @@ NITTER_RSS_MIRRORS = [
     "https://nitter.privacydev.net",
     "https://xcancel.com",
 ]
+
+# Domeny konkurencyjnych portali newsowych wykluczone z wyszukiwania obrazów
+EXCLUDED_NEWS_DOMAINS = (
+    "weszlo.com", "meczyki.pl", "goal.pl", "transfery.info", "sport.pl", "wp.pl",
+    "onet.pl", "interia.pl", "kanalsportowy.pl", "bbc.co.uk", "skysports.com",
+    "football-italia.net", "football-espana.net", "bulinews.com", "goal.com",
+    "espn.com", "dailymail.co.uk", "thesun.co.uk", "mirror.co.uk", "marca.com",
+    "as.com", "mundodeportivo.com", "sport.es", "gazzetta.it", "corrieredellosport.it",
+    "bild.de", "kicker.de", "lequipe.fr", "gettyimages", "alamy", "shutterstock", "istockphoto"
+)
 
 POLISH_PLAYERS_ABROAD = [
     "lewandowsk", "szczęsn", "szczesn", "zielińsk", "zielinsk", "zalewsk",
@@ -365,12 +367,12 @@ def extract_english_entities(orig_title):
         "Europa", "Conference", "Cup", "World", "Euro", "Watch", "Video", "Live", "Exclusive",
         "Man", "Utd", "United", "City", "Real", "Madrid", "Club", "Hotspur", "Villa", "Ham", "Palace"
     }
-    phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){1,2}\b', orig_title)
+    phrases = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+(?:\s+[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]+){0,2}\b', orig_title)
     results = []
     for p in phrases:
         words = p.split()
         filtered = [w for w in words if w not in stop_words and len(w) > 2]
-        if len(filtered) >= 2:
+        if filtered:
             candidate = " ".join(filtered)
             if candidate not in results:
                 results.append(candidate)
@@ -484,22 +486,20 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= DARMOWY RADAR OFICJALNYCH PROFILI X + STRON KLUBÓW (ZERO PORTALI!) =================
-def _match_official_club_source(combined_text):
+# ================= DARMOWY RADAR AKTUALNYCH ZDJĘĆ (OFICJALNE X + DARMOWE WYSZUKIWANIE PO NAZWISKU/KLUBIE) =================
+def _match_official_club_x_handle(combined_text):
     lower = (combined_text or "").lower()
-    for key, (x_handle, official_url) in OFFICIAL_CLUB_SOURCES.items():
+    for key, x_handle in OFFICIAL_CLUB_X_HANDLES.items():
         if re.search(r'\b' + re.escape(key) + r'\b', lower):
-            return x_handle, official_url
-    return None, None
+            return x_handle
+    return None
 
-def _fetch_fresh_photos_from_official_x(x_handle, max_photos=4):
-    """Pobiera aktualne zdjęcia z oficjalnego konta klubu/ligi na X przez darmowe RSS/syndication (bez kluczy API)."""
+def _fetch_fresh_photos_from_official_x(x_handle, max_photos=5):
     if not x_handle:
         return []
     found = []
     bad_tokens = ("emoji", "profile_images", "banner", "1x1", "pixel", ".svg", ".gif")
 
-    # 1. Publiczny darmowy syndication timeline X
     syndication_url = f"https://syndication.twitter.com/srv/timeline-profile/screen-name/{x_handle}"
     try:
         req = urllib.request.Request(syndication_url, headers={
@@ -519,7 +519,6 @@ def _fetch_fresh_photos_from_official_x(x_handle, max_photos=4):
     except Exception:
         pass
 
-    # 2. Darmowe lustra RSS Nitter dla oficjalnego profilu
     for mirror in NITTER_RSS_MIRRORS:
         rss_u = f"{mirror}/{x_handle}/rss"
         try:
@@ -538,68 +537,86 @@ def _fetch_fresh_photos_from_official_x(x_handle, max_photos=4):
 
     return found
 
-def _fetch_fresh_photos_from_official_club_site(official_url, max_photos=4):
-    """Pobiera najnowsze zdjęcia bezpośrednio z oficjalnej strony klubu/federacji (np. arsenal.com, fcbarcelona.com)."""
-    if not official_url:
+def _search_fresh_web_subject_images(query, max_photos=5):
+    """
+    Darmowe wyszukiwanie aktualnych zdjęć konkretnego piłkarza/trenera/klubu przez publiczny widok Bing Images
+    (zero kluczy API, odfiltrowane portale newsowe).
+    """
+    if not query or len(query.strip()) < 3:
         return []
     found = []
-    bad_tokens = ("logo", "icon", "sprite", "avatar", "sponsor", "partner", "badge", "crest", "1x1", "pixel", ".svg", ".gif")
+    bad_tokens = ("logo", "icon", "badge", "crest", "avatar", "emoji", "flag", "kit", "jersey", "1x1", "pixel", ".svg", ".gif")
+    q_encoded = urllib.parse.urlencode({"q": f"{query.strip()} football match 2026", "qft": "+filterui:imagesize-large+filterui:photo-photo"})
+    url = f"https://www.bing.com/images/search?{q_encoded}"
     try:
-        req = urllib.request.Request(official_url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9"
         })
         with urllib.request.urlopen(req, timeout=10) as res:
             html_txt = res.read().decode("utf-8", errors="ignore")
-            imgs = re.findall(r'<img[^>]+(?:src|data-src)=["\'](https?://[^"\']+)["\']', html_txt, flags=re.IGNORECASE)
-            for im in imgs:
-                clean_im = sanitize_url(html.unescape(im))
-                if any(b in clean_im.lower() for b in bad_tokens):
+            # Bing przechowuje pełne URL-e w atrybucie murl
+            matches = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', html_txt)
+            if not matches:
+                matches = re.findall(r'"murl":"(https?://[^"]+?)"', html_txt)
+
+            for raw_u in matches:
+                cand = sanitize_url(html.unescape(raw_u).replace("\\/", "/"))
+                low = cand.lower()
+                if any(dom in low for dom in EXCLUDED_NEWS_DOMAINS):
                     continue
-                if any(ext in clean_im.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
-                    if clean_im not in found:
-                        found.append(clean_im)
+                if any(b in low for b in bad_tokens):
+                    continue
+                if cand not in found:
+                    found.append(cand)
                 if len(found) >= max_photos:
                     break
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"Błąd wyszukiwania obrazów ({query}): {e}")
     return found
 
-def collect_official_fresh_photos(orig_title, pl_title, people_list, topic_name, fallback_idx=0):
+def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic_name):
     """
-    Zbiera aktualne zdjęcia 'tu i teraz' WYŁĄCZNIE z oficjalnych profili X klubów/lig oraz oficjalnych stron klubowych.
-    Zwraca listę krotek: [(url, source_credit), ...]
+    Zbiera WYŁĄCZNIE aktualne zdjęcia dopasowane do bohaterów i klubu z tego konkretnego newsa.
+    Zero losowych zdjęć murawy!
     """
     combined = f"{orig_title} {pl_title} {' '.join(people_list or [])} {topic_name}"
-    x_handle, official_url = _match_official_club_source(combined)
-
+    x_handle = _match_official_club_x_handle(combined)
     pool = []
+
+    # 1. Oficjalny profil klubu/ligi na X (zdjęcia prosto z szatni/boiska tu i teraz)
     if x_handle:
-        x_photos = _fetch_fresh_photos_from_official_x(x_handle, max_photos=4)
+        x_photos = _fetch_fresh_photos_from_official_x(x_handle, max_photos=5)
         for u in x_photos:
             pool.append((u, f"X / @{x_handle}"))
         if x_photos:
             print(f"[FOTO-OFICJALNE-X] Pobrano {len(x_photos)} aktualnych zdjęć z @{x_handle}")
 
-    if len(pool) < 4 and official_url:
-        domain_label = re.sub(r'^https?://(www\.)?', '', official_url).split('/')[0]
-        club_photos = _fetch_fresh_photos_from_official_club_site(official_url, max_photos=4)
-        for u in club_photos:
-            if not any(existing[0] == u for existing in pool):
-                pool.append((u, domain_label))
-        if club_photos:
-            print(f"[FOTO-OFICJALNE-KLUB] Pobrano {len(club_photos)} zdjęć z {domain_label}")
+    # 2. Wyszukanie aktualnych zdjęć konkretnych piłkarzy/trenerów z newsa (np. "Nicolo Barella", "AC Milan")
+    search_subjects = []
+    for p in (people_list or []):
+        if p and len(p.strip()) > 2 and p.strip() not in search_subjects:
+            search_subjects.append(p.strip())
+    if topic_name and len(topic_name.strip()) > 2 and topic_name.strip() not in search_subjects:
+        search_subjects.append(topic_name.strip())
+    for ent in extract_english_entities(orig_title):
+        if ent not in search_subjects:
+            search_subjects.append(ent)
 
-    # Bezpieczne darmowe zdjęcia CC0 (Unsplash) jako uzupełnienie, jeśli klub nie udostępnił wystarczającej liczby fotek
-    for i in range(len(FALLBACK_IMAGES)):
-        if len(pool) >= 4:
+    for subj in search_subjects[:3]:
+        if len(pool) >= 5:
             break
-        fb = FALLBACK_IMAGES[(fallback_idx + i) % len(FALLBACK_IMAGES)]
-        if not any(existing[0] == fb for existing in pool):
-            pool.append((fb, "Unsplash (CC0)"))
+        web_imgs = _search_fresh_web_subject_images(subj, max_photos=4)
+        for u in web_imgs:
+            if not any(existing[0] == u for existing in pool):
+                domain = re.sub(r'^https?://(www\.)?', '', u).split('/')[0]
+                pool.append((u, f"{subj} ({domain})"))
+        if web_imgs:
+            print(f"[FOTO-TEMAT] Znaleziono {len(web_imgs)} zdjęć dla: {subj}")
 
     return pool[:6]
 
-# ================= DOPAMINOWY GENERATOR WIDEO TIKTOK (ZERO SLAJDÓW, SZYBKIE CIĘCIA, B-ROLL) =================
+# ================= DOPAMINOWY GENERATOR WIDEO (TV TICKER + SPEKTRUM AUDIO + 8 SZYBKICH CIĘĆ) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -641,7 +658,7 @@ def download_image_rgba(url):
     req = urllib.request.Request(clean_u, headers=headers)
     with urllib.request.urlopen(req, timeout=12) as res:
         img = Image.open(io.BytesIO(res.read())).convert("RGBA")
-        if img.width < 380 or img.height < 240:
+        if img.width < 420 or img.height < 260:
             raise ValueError(f"Zbyt mała rozdzielczość ({img.width}x{img.height})")
         return img
 
@@ -672,8 +689,14 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
         cw = int(bg.width * 0.72)
         ch = int(bg.height * 0.72)
         left_c = (bg.width - cw) // 2
-        top_c = max(0, int((bg.height - ch) * 0.25))
+        top_c = max(0, int((bg.height - ch) * 0.22))
         bg = bg.crop((left_c, top_c, left_c + cw, top_c + ch))
+    elif crop_mode == "left":
+        cw = int(bg.width * 0.78)
+        bg = bg.crop((0, 0, cw, bg.height))
+    elif crop_mode == "right":
+        cw = int(bg.width * 0.78)
+        bg = bg.crop((bg.width - cw, 0, bg.width, bg.height))
 
     bg_ratio = bg.width / max(1, bg.height)
 
@@ -682,15 +705,15 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
         fill_w = int(fill_h * bg_ratio)
         blurred = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
         lb = max(0, (fill_w - W) // 2)
-        blurred = blurred.crop((lb, 0, lb + W, H)).filter(ImageFilter.GaussianBlur(radius=26))
-        blurred = Image.alpha_composite(blurred, Image.new("RGBA", (W, H), (6, 8, 16, 145)))
+        blurred = blurred.crop((lb, 0, lb + W, H)).filter(ImageFilter.GaussianBlur(radius=24))
+        blurred = Image.alpha_composite(blurred, Image.new("RGBA", (W, H), (6, 8, 16, 135)))
 
-        fg_w = int(W * 1.18)
+        fg_w = int(W * 1.16)
         fg_h = int(fg_w / bg_ratio)
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
         fg = fg.crop(((fg_w - W) // 2, 0, (fg_w - W) // 2 + W, fg_h))
 
-        paste_y = max(140, (H - fg_h) // 2 - 80)
+        paste_y = max(140, (H - fg_h) // 2 - 70)
         blurred.paste(fg, (0, paste_y))
 
         mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -721,9 +744,9 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
     dg = ImageDraw.Draw(grad)
     for y in range(210):
         dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(205 * (1 - y / 210))))
-    for y in range(1180, H):
-        r = min(1.0, (y - 1180) / 560)
-        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(230 * (r ** 1.3))))
+    for y in range(1260, H):
+        r = min(1.0, (y - 1260) / 500)
+        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(235 * (r ** 1.3))))
     canvas = Image.alpha_composite(canvas, grad)
 
     draw = ImageDraw.Draw(canvas)
@@ -747,12 +770,11 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
     draw.rounded_rectangle([(W - 54 - p_w, 50), (W - 54, 94)], radius=22, fill=(18, 20, 32, 220), outline=(*badge_rgb, 240), width=3)
     draw.text((W - 54 - p_w + 16, 59), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    # Dyskretny podpis oficjalnego źródła zdjęcia na samym dole ekranu
     if credit_label:
-        f_cred = load_font_safe(20, bold=False)
-        cred_txt = f"Foto: {credit_label}"
+        f_cred = load_font_safe(19, bold=False)
+        cred_txt = f"Foto: {credit_label[:48]}"
         cw = draw.textbbox((0, 0), cred_txt, font=f_cred)[2]
-        draw.text(((W - cw) // 2, H - 72), cred_txt, font=f_cred, fill=(210, 215, 225, 195))
+        draw.text(((W - cw) // 2, H - 142), cred_txt, font=f_cred, fill=(210, 215, 225, 195))
 
     return canvas
 
@@ -766,13 +788,15 @@ def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code
         if len(loaded_items) >= 5:
             break
 
+    # Jeśli nie udało się pobrać żadnego dopasowanego zdjęcia tematu — nie generujemy wideo z losową fotką!
     if not loaded_items:
-        loaded_items.append((Image.new("RGBA", (1080, 1920), (14, 16, 28, 255)), "PitchZone"))
+        return []
 
+    crop_cycle = ["center", "closeup", "left", "right", "closeup", "center", "right", "closeup"]
     broll_paths = []
     for i in range(8):
         src_img, cred = loaded_items[i % len(loaded_items)]
-        mode = "closeup" if (i % 2 == 1) else "center"
+        mode = crop_cycle[i % len(crop_cycle)]
         frame = _render_fullscreen_broll_frame(src_img, cred, badge_text, cat_code, crop_mode=mode)
         out_p = f"broll_{i}.png"
         frame.convert("RGB").save(out_p, "PNG", optimize=True)
@@ -942,7 +966,14 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     communicate = edge_tts.Communicate(script_text, VOICE_NAME, rate=VOICE_RATE, pitch=VOICE_PITCH)
     await communicate.save(audio_path)
 
-def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
+def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
+    """
+    Żywy montaż TV/TikTok:
+    - 8 szybkich cięć co ~1.3s na dopasowanych zdjęciach tematu (prawdziwy ruch kamery na każdej klatce),
+    - neonowy korektor dźwięku (showwaves) skaczący na żywo w rytm głosu lektora,
+    - przewijany czerwony pasek BREAKING NEWS (TV Ticker) u dołu ekranu,
+    - wielkie napisy słowo-po-słowie na środku + 808 Bass Hit + pulsujący bit 128 BPM.
+    """
     if not broll_paths or len(broll_paths) < 8:
         return None
 
@@ -969,15 +1000,16 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
 
+    # Prawdziwy dynamiczny ruch kamery na każdej klatce (najazd, odjazd, szybkie przejazdy horyzontalne)
     motion_presets = [
-        f"z='min(1.02+0.0045*on,1.24)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.22-0.0040*on,1.03)':x='iw/2-(iw/zoom/2)+on*1.8':y='ih/2-(ih/zoom/2)'",
-        f"z='min(1.03+0.0042*on,1.22)':x='iw/2-(iw/zoom/2)-on*1.8':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.20-0.0038*on,1.02)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+on*1.5'",
-        f"z='min(1.02+0.0048*on,1.25)':x='iw/2-(iw/zoom/2)+sin(on/4)*14':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.23-0.0042*on,1.03)':x='iw/2-(iw/zoom/2)-on*1.6':y='ih/2-(ih/zoom/2)'",
-        f"z='min(1.04+0.0040*on,1.22)':x='iw/2-(iw/zoom/2)+on*1.6':y='ih/2-(ih/zoom/2)'",
-        f"z='min(1.02+0.0050*on,1.26)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        f"z='1.02+0.0065*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.26-0.0060*on,1.02)':x='iw/2-(iw/zoom/2)+on*2.4':y='ih/2-(ih/zoom/2)'",
+        f"z='1.04+0.0060*on':x='iw/2-(iw/zoom/2)-on*2.4':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.24-0.0055*on,1.02)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+on*2.0'",
+        f"z='1.03+0.0068*on':x='iw/2-(iw/zoom/2)+sin(on/3)*18':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.26-0.0060*on,1.02)':x='iw/2-(iw/zoom/2)-on*2.2':y='ih/2-(ih/zoom/2)'",
+        f"z='1.04+0.0058*on':x='iw/2-(iw/zoom/2)+on*2.2':y='ih/2-(ih/zoom/2)'",
+        f"z='1.02+0.0072*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
     ]
 
     video_filters = []
@@ -990,10 +1022,33 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     concat_inputs = "".join(f"[v{i}]" for i in range(num_clips))
     video_filters.append(
         f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vcat];"
-        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog]"
+        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog];"
     )
 
-    last_label = "vprog"
+    # Animowana fala dźwiękowa lektora (Audio Waveform) na dole nad paskiem TV
+    video_filters.append(
+        f"[{num_clips}:a]asplit=2[a_main][a_vis];"
+        f"[a_vis]showwaves=s=920x130:mode=cline:rate={fps}:colors=0x00E6FF@0.90|0xFF3355@0.85[waves];"
+        f"[vprog][waves]overlay=(W-w)/2:H-300:shortest=1[vwave];"
+    )
+
+    # Przewijany pasek TV Ticker na samym dole ekranu
+    clean_ticker = re.sub(r"['\":\\]", "", (ticker_title or "PILNE WIADOMOŚCI PIŁKARSKIE • PITCHZONE.PL").upper())
+    ticker_str = f"   🔴 PILNE: {clean_ticker}   •   WIĘCEJ NA PITCHZONE.PL   •   {clean_ticker}   "
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    drawtext_part = ""
+    if os.path.exists(font_path):
+        drawtext_part = (
+            f",drawtext=fontfile='{font_path}':text='{ticker_str}':fontcolor=white:fontsize=34:"
+            f"x='w-mod(t*290,w+tw)':y=H-78"
+        )
+
+    video_filters.append(
+        f"[vwave]drawbox=x=0:y=H-102:w=iw:h=84:color=0x0B0E1A@0.92:t=fill,"
+        f"drawbox=x=0:y=H-102:w=iw:h=4:color={hex_bar_color}:t=fill{drawtext_part}[vticker]"
+    )
+
+    last_label = "vticker"
     if ass_path and os.path.exists(ass_path):
         ass_escaped = ass_path.replace("\\", "/").replace(":", "\\:")
         video_filters.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
@@ -1015,14 +1070,14 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     has_bg_music = os.path.exists(BG_MUSIC_PATH)
     if has_bg_music:
         video_filters.append(
-            f";[{num_clips}:a]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f";[a_main]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
             f"[{num_clips + 1}:a]volume=0.16[bgm];"
             f"[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
         )
     else:
         video_filters.append(
             f";aevalsrc='0.065*sin(2*PI*55*t)*exp(-14*mod(t,0.46875))+0.025*sin(2*PI*110*t)*exp(-22*mod(t+0.234,0.46875))':s=44100:d={total_dur:.2f}[pulse];"
-            f"[{num_clips}:a]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f"[a_main]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
             f"[voice][pulse][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
         )
 
@@ -1047,11 +1102,10 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     ])
 
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-OFICJALNE-8CUT] Wygenerowano montaż z oficjalnych źródeł ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-TV-DYNAMIC] Wygenerowano dynamiczny montaż ({total_dur:.1f}s): {output_video}")
     return output_video
 
 def fetch_source_text_only(url, fallback_summary):
-    """Pobiera WYŁĄCZNIE tekst faktów (zero zdjęć ze stron portali newsowych)."""
     try:
         clean_u = sanitize_url(url)
         req = urllib.request.Request(clean_u, headers={
@@ -1445,16 +1499,24 @@ def check_news():
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
 
-                        photo_pool_with_credits = collect_official_fresh_photos(
-                            orig_title, pl_title, people_list, topic_name, fallback_idx=new_sent_count
+                        photo_pool_with_credits = collect_topic_specific_fresh_photos(
+                            orig_title, pl_title, people_list, topic_name
                         )
+
+                        if not photo_pool_with_credits:
+                            print(f"[POMINIĘTO-BRAK-FOTO] Brak pasujących aktualnych zdjęć dla: {pl_title}")
+                            continue
+
                         main_img_url, main_img_credit = photo_pool_with_credits[0]
 
                         broll_paths = []
                         video_path = None
                         try:
                             broll_paths = generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code)
-                            video_path = generate_voiced_video(broll_paths, voiceover_script, cat_code=cat_code)
+                            if broll_paths:
+                                video_path = generate_voiced_video(
+                                    broll_paths, voiceover_script, ticker_title=pl_title, cat_code=cat_code
+                                )
                         except Exception as ge:
                             print(f"Błąd generowania wideo z lektorem: {ge}")
 
