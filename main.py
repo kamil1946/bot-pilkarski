@@ -59,6 +59,8 @@ OFFICIAL_CLUB_X_HANDLES = {
     "newcastle": "NUFC",
     "aston villa": "AVFCOfficial",
     "west ham": "WestHam",
+    "crystal palace": "CPFC",
+    "palace": "CPFC",
     "real madrid": "realmadrid",
     "real madryt": "realmadrid",
     "barcelona": "FCBarcelona",
@@ -490,9 +492,8 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= 100% BEZPIECZNE ZDJĘCIA Z 3 CZYSTYCH ŹRÓDEŁ (ZERO BINGA, ZERO REKLAM) =================
+# ================= 100% BEZPIECZNE ZDJĘCIA Z 3 CZYSTYCH ŹRÓDEŁ =================
 def _extract_rss_item_images(rss_item):
-    """Wyciąga zdjęcia przypisane bezpośrednio do danego wpisu w kanale RSS."""
     urls = []
     if rss_item is None:
         return urls
@@ -599,16 +600,8 @@ def _fetch_wikimedia_football_photos(person_or_club, max_photos=4):
     return found
 
 def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic_name, article_images=None, source_name=""):
-    """
-    Pobiera zdjęcia WYŁĄCZNIE z 3 zaufanych, bezreklamowych źródeł:
-    1) Zdjęcie główne z artykułu źródłowego (og:image / RSS — np. zdjęcie Vukovicia z Weszło!)
-    2) Oficjalny profil klubu/ligi na X / Twitterze
-    3) Zweryfikowane zdjęcia z Wikimedia Commons
-    Zero wyszukiwarki Bing Images (zero reklam pluskiew i losowych grafik).
-    """
     pool = []
 
-    # 1. Bezpośrednie zdjęcie z artykułu (og:image / RSS)
     for u in (article_images or []):
         clean_u = sanitize_url(u)
         low = clean_u.lower()
@@ -616,7 +609,6 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
             if not any(existing[0] == clean_u for existing in pool):
                 pool.append((clean_u, f"Redakcja {source_name}" if source_name else "Materiał prasowy"))
 
-    # 2. Oficjalny profil klubu/ligi na X (zdjęcia z ostatnich godzin)
     combined = f"{orig_title} {pl_title} {' '.join(people_list or [])} {topic_name}"
     x_handle = _match_official_club_x_handle(combined)
     if x_handle:
@@ -627,7 +619,6 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
         if x_photos:
             print(f"[FOTO-OFICJALNE-X] Pobrano {len(x_photos)} aktualnych zdjęć z @{x_handle}")
 
-    # 3. Zweryfikowane zdjęcia z Wikimedia Commons (prawdziwi piłkarze, trenerzy, stadiony)
     search_subjects = []
     for p in (people_list or []):
         clean_p = (p or "").strip()
@@ -651,7 +642,7 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
 
     return pool[:8]
 
-# ================= DOPAMINOWY GENERATOR WIDEO (TV TICKER + SPEKTRUM AUDIO + 8 SZYBKICH CIĘĆ) =================
+# ================= DOPAMINOWY GENERATOR WIDEO (100% PIL + UNIWERSALNY FFMPEG) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -731,7 +722,72 @@ def _enhance_sports_photo(img):
     rgb = ImageEnhance.Sharpness(rgb).enhance(1.25)
     return rgb.convert("RGBA")
 
-def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, W=1080, H=1920, crop_mode="center"):
+def _draw_tiktok_caption_overlay(canvas, caption_words, highlight_color, ticker_text, badge_rgb, progress_ratio):
+    """Rysuje w Pythonie (PIL) napisy słowo-po-słowie na środku oraz pasek TV Ticker na dole — w 100% niezawodne!"""
+    W, H = canvas.size
+    draw = ImageDraw.Draw(canvas)
+
+    # 1. Górny pasek postępu (Progress Bar)
+    prog_w = int(W * min(1.0, max(0.05, progress_ratio)))
+    draw.rectangle([(0, 0), (prog_w, 16)], fill=(*badge_rgb, 255))
+
+    # 2. Środkowe dynamiczne napisy TikTok (2 duże słowa z konturem)
+    if caption_words:
+        f_cap = load_font_safe(84, bold=True)
+        w1 = caption_words[0].upper()
+        w2 = caption_words[1].upper() if len(caption_words) > 1 else ""
+
+        b1 = draw.textbbox((0, 0), w1, font=f_cap)
+        w1_px = b1[2] - b1[0]
+        space_px = 24 if w2 else 0
+        w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
+
+        # Jeśli 2 słowa są bardzo szerokie, zmniejszamy czcionkę
+        if (w1_px + space_px + w2_px) > 960:
+            f_cap = load_font_safe(66, bold=True)
+            b1 = draw.textbbox((0, 0), w1, font=f_cap)
+            w1_px = b1[2] - b1[0]
+            w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
+
+        total_w = w1_px + space_px + w2_px
+        start_x = (W - total_w) // 2
+        center_y = 1230
+
+        # Półprzezroczysta kapsuła pod napisami dla maksymalnej czytelności
+        draw.rounded_rectangle(
+            [(max(36, start_x - 34), center_y - 22), (min(W - 36, start_x + total_w + 34), center_y + 114)],
+            radius=28,
+            fill=(6, 8, 16, 195),
+            outline=(*highlight_color, 210),
+            width=3
+        )
+
+        draw.text((start_x, center_y), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=5, stroke_fill=(0, 0, 0, 255))
+        if w2:
+            draw.text((start_x + w1_px + space_px, center_y), w2, font=f_cap, fill=(*highlight_color, 255), stroke_width=5, stroke_fill=(0, 0, 0, 255))
+
+    # 3. Dolny pasek TV Ticker (pasek wiadomości na żywo)
+    draw.rectangle([(0, H - 108), (W, H - 22)], fill=(10, 13, 24, 238))
+    draw.rectangle([(0, H - 108), (W, H - 103)], fill=(*badge_rgb, 255))
+
+    # Czerwona plakietka "PILNE" po lewej
+    draw.rectangle([(0, H - 103), (175, H - 22)], fill=(220, 38, 38, 255))
+    f_badge = load_font_safe(30, bold=True)
+    draw.text((34, H - 80), "PILNE", font=f_badge, fill=(255, 255, 255, 255))
+
+    # Tekst na pasku TV
+    f_tick = load_font_safe(28, bold=True)
+    clean_t = (ticker_text or "WIĘCEJ WIADOMOŚCI NA PITCHZONE.PL").upper()
+    if len(clean_t) > 46:
+        clean_t = clean_t[:45].rsplit(" ", 1)[0] + "..."
+    draw.text((196, H - 79), clean_t, font=f_tick, fill=(255, 255, 255, 255))
+
+def _render_fullscreen_broll_frame(
+    raw_img, credit_label, badge_text, cat_code,
+    W=1080, H=1920, crop_mode="center",
+    caption_words=None, highlight_color=(0, 230, 255),
+    ticker_text="", progress_ratio=0.15
+):
     bg = _enhance_sports_photo(raw_img)
     if crop_mode == "closeup":
         cw = int(bg.width * 0.72)
@@ -761,7 +817,7 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
         fg = fg.crop(((fg_w - W) // 2, 0, (fg_w - W) // 2 + W, fg_h))
 
-        paste_y = max(140, (H - fg_h) // 2 - 70)
+        paste_y = max(140, (H - fg_h) // 2 - 120)
         blurred.paste(fg, (0, paste_y))
 
         mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -792,9 +848,9 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
     dg = ImageDraw.Draw(grad)
     for y in range(210):
         dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(205 * (1 - y / 210))))
-    for y in range(1260, H):
-        r = min(1.0, (y - 1260) / 500)
-        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(235 * (r ** 1.3))))
+    for y in range(1140, H):
+        r = min(1.0, (y - 1140) / 550)
+        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(238 * (r ** 1.3))))
     canvas = Image.alpha_composite(canvas, grad)
 
     draw = ImageDraw.Draw(canvas)
@@ -819,14 +875,29 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
     draw.text((W - 54 - p_w + 16, 59), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
     if credit_label:
-        f_cred = load_font_safe(19, bold=False)
+        f_cred = load_font_safe(18, bold=False)
         cred_txt = f"Foto: {credit_label[:48]}"
         cw = draw.textbbox((0, 0), cred_txt, font=f_cred)[2]
-        draw.text(((W - cw) // 2, H - 142), cred_txt, font=f_cred, fill=(210, 215, 225, 195))
+        draw.text(((W - cw) // 2, H - 144), cred_txt, font=f_cred, fill=(210, 215, 225, 195))
 
+    _draw_tiktok_caption_overlay(canvas, caption_words, highlight_color, ticker_text, badge_rgb, progress_ratio)
     return canvas
 
-def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code):
+def _split_script_into_slides_words(script_text, num_slides=12):
+    words = [w.strip() for w in (script_text or "").split() if w.strip()]
+    if not words:
+        return [[] for _ in range(num_slides)]
+    chunks = []
+    for i in range(0, len(words), 2):
+        chunks.append(words[i:i+2])
+    # Dopasowujemy liczbę klatek-napisów do num_slides
+    res = []
+    for s_idx in range(num_slides):
+        c_idx = min(len(chunks) - 1, int((s_idx / num_slides) * len(chunks)))
+        res.append(chunks[c_idx])
+    return res
+
+def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code, voiceover_script="", ticker_title=""):
     loaded_items = []
     valid_urls = []
     for u, cred in photo_pool_with_credits:
@@ -842,99 +913,27 @@ def generate_dopamine_broll_frames(photo_pool_with_credits, badge_text, cat_code
     if not loaded_items:
         return [], []
 
-    crop_cycle = ["center", "closeup", "left", "right", "closeup", "center", "right", "closeup"]
+    num_clips = 12
+    crop_cycle = ["center", "closeup", "left", "right", "closeup", "center", "right", "closeup", "left", "center", "closeup", "right"]
+    accent_cycle = [(0, 230, 255), (255, 65, 95), (0, 255, 145), (255, 210, 0)]
+    word_groups = _split_script_into_slides_words(voiceover_script, num_slides=num_clips)
+
     broll_paths = []
-    for i in range(8):
+    for i in range(num_clips):
         src_img, cred = loaded_items[i % len(loaded_items)]
         mode = crop_cycle[i % len(crop_cycle)]
-        frame = _render_fullscreen_broll_frame(src_img, cred, badge_text, cat_code, crop_mode=mode)
+        hl_col = accent_cycle[i % len(accent_cycle)]
+        prog = (i + 1) / num_clips
+        frame = _render_fullscreen_broll_frame(
+            src_img, cred, badge_text, cat_code, crop_mode=mode,
+            caption_words=word_groups[i], highlight_color=hl_col,
+            ticker_text=ticker_title, progress_ratio=prog
+        )
         out_p = f"broll_{i}.png"
         frame.convert("RGB").save(out_p, "PNG", optimize=True)
         broll_paths.append(out_p)
 
     return broll_paths, valid_urls
-
-def _format_ass_timestamp(seconds):
-    cs = int(round(max(0.0, seconds) * 100))
-    hrs = cs // 360000
-    cs %= 360000
-    mins = cs // 6000
-    cs %= 6000
-    secs = cs // 100
-    cs %= 100
-    return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
-
-def _build_tiktok_ass_captions(script_text, ticker_title, audio_duration, total_duration, ass_path="napisy.ass"):
-    words = [w.strip() for w in script_text.split() if w.strip()]
-    if not words:
-        return None
-
-    chunks = []
-    curr = []
-    for w in words:
-        curr.append(w)
-        if len(curr) >= 2 or (len(curr) >= 1 and w[-1] in ".!?,;:"):
-            chunks.append(curr)
-            curr = []
-    if curr:
-        chunks.append(curr)
-
-    ass_header = (
-        "[Script Info]\n"
-        "ScriptType: v4.00+\n"
-        "PlayResX: 1080\n"
-        "PlayResY: 1920\n"
-        "ScaledBorderAndShadow: yes\n\n"
-        "[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
-        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
-        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: TikTokPop,DejaVu Sans,94,&H0000E6FF,&H00FFFFFF,&H00000000,&HC8000000,"
-        "-1,0,0,0,100,100,2,0,1,10,6,5,55,55,0,1\n"
-        "Style: TvTicker,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
-        "-1,0,0,0,100,100,1,0,1,3,0,2,0,0,36,1\n\n"
-        "[Events]\n"
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-    )
-
-    total_chars = sum(len(" ".join(c)) for c in chunks) or 1
-    usable_dur = max(2.0, audio_duration - 0.12)
-    curr_t = 0.02
-    events = []
-
-    clean_ticker = re.sub(r'[\r\n\t{}]+', ' ', (ticker_title or "PILNE WIADOMOŚCI PIŁKARSKIE • PITCHZONE.PL").upper()).strip()
-    ticker_line = f"PILNE: {clean_ticker}   •   WIĘCEJ NA PITCHZONE.PL   •   {clean_ticker}"
-    events.append(
-        f"Dialogue: 1,0:00:00.00,{_format_ass_timestamp(total_duration)},TvTicker,,0,0,0,,{{\\move(1900,1868,-1400,1868)}}{ticker_line}"
-    )
-
-    accent_colors = [r"&H0000E6FF&", r"&H003333FF&", r"&H0000FF88&"]
-
-    for idx, word_list in enumerate(chunks, start=1):
-        raw_str = " ".join(word_list).upper()
-        seg_dur = max(0.28, usable_dur * (len(raw_str) / total_chars))
-        end_t = min(audio_duration, curr_t + seg_dur)
-        if idx == len(chunks):
-            end_t = audio_duration
-
-        upper_words = [w.upper() for w in word_list]
-        hl_color = accent_colors[idx % len(accent_colors)]
-
-        if len(upper_words) == 2:
-            styled_text = r"{\c&H00FFFFFF&}" + upper_words[0] + r" {\c" + hl_color + "}" + upper_words[1]
-        else:
-            styled_text = r"{\c" + hl_color + "}" + upper_words[0]
-
-        pop_tag = r"{\fscx78\fscy78\t(0,55,\fscx112\fscy112)\t(55,115,\fscx100\fscy100)}"
-        events.append(
-            f"Dialogue: 2,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{styled_text}"
-        )
-        curr_t = end_t
-
-    with open(ass_path, "w", encoding="utf-8") as f:
-        f.write(ass_header + "\n".join(events) + "\n")
-
-    return ass_path
 
 def _sanitize_voiceover_script(text):
     s = strip_article_noise(text or "")
@@ -1026,7 +1025,10 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     await communicate.save(audio_path)
 
 def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    if not broll_paths or len(broll_paths) < 8:
+    """
+    100% niezawodny montaż wideo MP4 (używa wyłącznie wbudowanych filtrów FFmpeg + automatyczny fallback).
+    """
+    if not broll_paths or len(broll_paths) < 4:
         return None
 
     display_script = _sanitize_voiceover_script(voiceover_script)
@@ -1035,94 +1037,58 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
     if not _synthesize_elevenlabs_tts(spoken_script, audio_path=audio_path):
         asyncio.run(_synthesize_polish_tts_async(spoken_script, audio_path=audio_path))
 
+    if not os.path.exists(audio_path) or os.path.getsize(audio_path) < 1000:
+        print("BŁĄD TTS: Nie udało się wygenerować pliku audio lektora.")
+        return None
+
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
     probe = subprocess.run([ffmpeg_exe, "-i", audio_path], stderr=subprocess.PIPE, text=True)
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr or "")
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
 
-    total_dur = max(9.5, audio_dur + 0.65)
-    num_clips = 8
-    fps = 30
-    clip_frames = max(28, int((total_dur * fps) / num_clips) + 2)
+    total_dur = max(9.0, audio_dur + 0.5)
+    num_clips = len(broll_paths)
+    fps = 25
+    clip_frames = max(18, int((total_dur * fps) / num_clips) + 1)
     total_dur = num_clips * (clip_frames / fps)
 
-    ass_path = _build_tiktok_ass_captions(display_script, ticker_title, audio_dur, total_dur, ass_path="napisy.ass")
-
-    badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
-    hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
-
     motion_presets = [
-        f"z='1.02+0.0065*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.26-0.0060*on,1.02)':x='iw/2-(iw/zoom/2)+on*2.4':y='ih/2-(ih/zoom/2)'",
-        f"z='1.04+0.0060*on':x='iw/2-(iw/zoom/2)-on*2.4':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.24-0.0055*on,1.02)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+on*2.0'",
-        f"z='1.03+0.0068*on':x='iw/2-(iw/zoom/2)+sin(on/3)*18':y='ih/2-(ih/zoom/2)'",
-        f"z='max(1.26-0.0060*on,1.02)':x='iw/2-(iw/zoom/2)-on*2.2':y='ih/2-(ih/zoom/2)'",
-        f"z='1.04+0.0058*on':x='iw/2-(iw/zoom/2)+on*2.2':y='ih/2-(ih/zoom/2)'",
-        f"z='1.02+0.0072*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        f"z='1.02+0.006*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.22-0.005*on,1.02)':x='iw/2-(iw/zoom/2)+on*2':y='ih/2-(ih/zoom/2)'",
+        f"z='1.03+0.006*on':x='iw/2-(iw/zoom/2)-on*2':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.20-0.005*on,1.02)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+on*1.8'",
     ]
 
     video_filters = []
     for idx in range(num_clips):
-        flash_fx = ",fade=t=in:st=0:d=0.06:color=white" if idx > 0 else ""
+        preset = motion_presets[idx % len(motion_presets)]
         video_filters.append(
-            f"[{idx}:v]scale=2160:3840,zoompan={motion_presets[idx]}:d={clip_frames}:s=1080x1920:fps={fps}{flash_fx},format=yuv420p[v{idx}];"
+            f"[{idx}:v]scale=1620:2880,zoompan={preset}:d={clip_frames}:s=1080x1920:fps={fps},format=yuv420p[v{idx}];"
         )
 
     concat_inputs = "".join(f"[v{i}]" for i in range(num_clips))
-    video_filters.append(
-        f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vcat];"
-        f"[vcat]vignette=PI/5,"
-        f"drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill,"
-        f"drawbox=x=0:y=H-102:w=iw:h=84:color=0x0B0E1A@0.92:t=fill,"
-        f"drawbox=x=0:y=H-102:w=iw:h=4:color={hex_bar_color}:t=fill[vprog];"
-    )
-
-    video_filters.append(
-        f"[{num_clips}:a]asplit=2[a_main][a_vis];"
-        f"[a_vis]showwaves=s=920x130:mode=cline:rate={fps}:colors=0x00E6FF@0.90|0xFF3355@0.85[waves];"
-        f"[vprog][waves]overlay=(W-w)/2:H-290:shortest=1[vwave]"
-    )
-
-    last_label = "vwave"
-    if ass_path and os.path.exists(ass_path):
-        ass_escaped = ass_path.replace("\\", "/").replace(":", "\\:")
-        video_filters.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
-        last_label = "vout"
-
-    cut_delays = [int((i * clip_frames / fps) * 1000) for i in range(1, num_clips)]
-    splits = "".join(f"[h{i}]" for i in range(len(cut_delays)))
-    delays = "".join(f"[h{i}]adelay={ms}|{ms}[d{i}];" for i, ms in enumerate(cut_delays))
-    mix_ins = "".join(f"[d{i}]" for i in range(len(cut_delays)))
-
-    sfx_filter = (
-        f";aevalsrc='0.48*sin(2*PI*(155-105*t)*t)*exp(-16*t)':s=44100:d=0.20[hit];"
-        f"[hit]asplit={len(cut_delays)}{splits};"
-        f"{delays}"
-        f"{mix_ins}amix=inputs={len(cut_delays)}:normalize=0[sfx]"
-    )
-    video_filters.append(sfx_filter)
+    video_filters.append(f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vout];")
 
     has_bg_music = os.path.exists(BG_MUSIC_PATH)
     if has_bg_music:
         video_filters.append(
-            f";[a_main]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
-            f"[{num_clips + 1}:a]volume=0.16[bgm];"
-            f"[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
+            f"[{num_clips}:a]apad=pad_dur=0.5[voice];"
+            f"[{num_clips + 1}:a]volume=0.14[bgm];"
+            f"[voice][bgm]amix=inputs=2:duration=first:normalize=0[aout]"
         )
     else:
         video_filters.append(
-            f";aevalsrc='0.065*sin(2*PI*55*t)*exp(-14*mod(t,0.46875))+0.025*sin(2*PI*110*t)*exp(-22*mod(t+0.234,0.46875))':s=44100:d={total_dur:.2f}[pulse];"
-            f"[a_main]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
-            f"[voice][pulse][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
+            f"aevalsrc='0.055*sin(2*PI*55*t)*exp(-14*mod(t,0.46875))':s=44100:d={total_dur:.2f}[pulse];"
+            f"[{num_clips}:a]apad=pad_dur=0.5[voice];"
+            f"[voice][pulse]amix=inputs=2:duration=first:normalize=0[aout]"
         )
 
     filter_complex = "".join(video_filters)
 
     cmd = [ffmpeg_exe, "-y"]
     clip_sec = clip_frames / fps
-    for p in broll_paths[:num_clips]:
+    for p in broll_paths:
         cmd.extend(["-loop", "1", "-t", f"{clip_sec:.3f}", "-i", p])
     cmd.extend(["-i", audio_path])
     if has_bg_music:
@@ -1130,23 +1096,49 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
 
     cmd.extend([
         "-filter_complex", filter_complex,
-        "-map", f"[{last_label}]",
+        "-map", "[vout]",
         "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "21", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k",
         "-t", f"{total_dur:.2f}",
         output_video
     ])
 
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if res.returncode != 0:
-        print(f"BŁĄD FFmpeg ({res.returncode}): {res.stderr[-700:]}")
-        return None
-    print(f"[VIDEO-TV-DYNAMIC] Wygenerowano dynamiczny montaż ({total_dur:.1f}s): {output_video}")
-    return output_video
+    if res.returncode == 0 and os.path.exists(output_video) and os.path.getsize(output_video) > 10000:
+        print(f"[VIDEO-OK] Wygenerowano rolkę MP4 z lektorem ({total_dur:.1f}s): {output_video}")
+        return output_video
+
+    print(f"OSTRZEŻENIE FFmpeg zoompan ({res.returncode}): {res.stderr[-500:]} — uruchamiam prosty montaż awaryjny...")
+
+    # 100% pewny montaż awaryjny (bez zoompan, samo płynne łączenie slajdów z lektorem)
+    simple_filters = []
+    for idx in range(num_clips):
+        simple_filters.append(f"[{idx}:v]scale=1080:1920,fps={fps},format=yuv420p[v{idx}];")
+    simple_filters.append(f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vout]")
+
+    cmd_fallback = [ffmpeg_exe, "-y"]
+    for p in broll_paths:
+        cmd_fallback.extend(["-loop", "1", "-t", f"{clip_sec:.3f}", "-i", p])
+    cmd_fallback.extend(["-i", audio_path])
+    cmd_fallback.extend([
+        "-filter_complex", "".join(simple_filters),
+        "-map", "[vout]",
+        "-map", f"{num_clips}:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k",
+        "-shortest",
+        output_video
+    ])
+    res2 = subprocess.run(cmd_fallback, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if res2.returncode == 0 and os.path.exists(output_video):
+        print(f"[VIDEO-FALLBACK-OK] Wygenerowano rolkę MP4 ({total_dur:.1f}s): {output_video}")
+        return output_video
+
+    print(f"BŁĄD KRYTYCZNY FFmpeg: {res2.stderr[-500:]}")
+    return None
 
 def fetch_source_text_and_images(url, fallback_summary):
-    """Pobiera czysty tekst artykułu ORAZ główne zdjęcie artykułu (og:image / twitter:image)."""
     found_images = []
     try:
         clean_u = sanitize_url(url)
@@ -1156,7 +1148,6 @@ def fetch_source_text_and_images(url, fallback_summary):
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
 
-        # Wyciągamy główne zdjęcie z meta tagów artykułu
         meta_patterns = [
             r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
             r'<meta[^>]+content=["\'](https?://[^"\']+)["\'][^>]+property=["\']og:image["\']',
@@ -1212,6 +1203,8 @@ def generate_smart_hashtags(pl_title, badge_text):
         r'\bchelsea\b': "#Chelsea",
         r'\bmanchester\s+united|\bman\s+utd': "#ManUtd",
         r'\bmanchester\s+city|\bman\s+city': "#ManCity",
+        r'\bpalace\b': "#CrystalPalace",
+        r'\baston\s+vill': "#AstonVilla",
         r'\bbayern': "#FCBayern",
         r'\bdortmund': "#BVB",
         r'\bleverkusen': "#Bayer04",
@@ -1396,12 +1389,13 @@ def send_to_discord_with_video(title, summary, portal_link, source, video_path, 
         content_text = content_text[:1940] + "\n```"
 
     attachments = []
+    # Gdy wideo MP4 jest gotowe, wysyłamy TYLKO wideo (od razu odtwarza się na Discordzie!)
     if video_path and os.path.exists(video_path):
         with open(video_path, "rb") as f:
             attachments.append(("file1", "pitchzone_lektor.mp4", "video/mp4", f.read()))
-    if cover_slide_path and os.path.exists(cover_slide_path):
+    elif cover_slide_path and os.path.exists(cover_slide_path):
         with open(cover_slide_path, "rb") as f:
-            attachments.append(("file2", "pitchzone_okladka.png", "image/png", f.read()))
+            attachments.append(("file1", "pitchzone_okladka.png", "image/png", f.read()))
 
     if attachments:
         boundary = "----PitchZoneBoundary7MA4YWxkTrZu0gW"
@@ -1437,13 +1431,13 @@ def send_to_discord_with_video(title, summary, portal_link, source, video_path, 
         )
         try:
             with urllib.request.urlopen(req, timeout=45) as resp:
-                print(f"SUKCES Discord (wideo z lektorem): HTTP {resp.status}")
+                print(f"SUKCES Discord ({attachments[0][1]}): HTTP {resp.status}")
                 return
         except urllib.error.HTTPError as he:
             err_body = he.read().decode("utf-8", errors="ignore")
-            print(f"Błąd HTTP wysyłki wideo na Discord ({he.code}): {err_body}")
+            print(f"Błąd HTTP wysyłki na Discord ({he.code}): {err_body}")
         except Exception as e:
-            print(f"Błąd wysyłki wideo na Discord: {e}")
+            print(f"Błąd wysyłki na Discord: {e}")
 
     req = urllib.request.Request(
         WEBHOOK_URL,
@@ -1575,7 +1569,8 @@ def check_news():
                         )
 
                         broll_paths, valid_photo_pool = generate_dopamine_broll_frames(
-                            photo_pool_with_credits, badge_text, cat_code
+                            photo_pool_with_credits, badge_text, cat_code,
+                            voiceover_script=voiceover_script, ticker_title=pl_title
                         )
 
                         if not broll_paths or not valid_photo_pool:
