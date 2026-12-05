@@ -40,12 +40,12 @@ VOICE_RATE = "+24%"
 VOICE_PITCH = "+2Hz"
 
 RSS_SOURCES = [
-    ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
-    ("Football Italia", BASE_PREFIX + "football-italia.net/feed/", "SA", 3),
-    ("Bulinews", BASE_PREFIX + "bulinews.com/rss.xml", "BL", 3),
-    ("Football España", BASE_PREFIX + "www.football-espana.net/feed", "LL", 3),
-    ("BBC Sport", BASE_PREFIX + "feeds.bbci.co.uk/sport/football/rss.xml", "PL", 2),
-    ("Sky Sports", BASE_PREFIX + "www.skysports.com/rss/11095", "PL", 2),
+    ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 12),
+    ("Football Italia", BASE_PREFIX + "football-italia.net/feed/", "SA", 12),
+    ("Bulinews", BASE_PREFIX + "bulinews.com/rss.xml", "BL", 12),
+    ("Football España", BASE_PREFIX + "www.football-espana.net/feed", "LL", 12),
+    ("BBC Sport", BASE_PREFIX + "feeds.bbci.co.uk/sport/football/rss.xml", "PL", 12),
+    ("Sky Sports", BASE_PREFIX + "www.skysports.com/rss/11095", "PL", 12),
 ]
 
 OFFICIAL_CLUB_X_HANDLES = {
@@ -1460,7 +1460,6 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     html_body = "".join(f"<p>{s}</p>" for s in sentences[:4]) or f"<p>{pl_summary}</p>"
     fallback_facts = sentences[:3] if sentences else [pl_summary]
     fallback_q = "Co o tym sądzisz? Napisz w komentarzu!"
-    # Zero wymyślonych okrzyków ("Nikt się tego nie spodziewał") — mówimy wprost tytuł + 2 pierwsze zdania z artykułu!
     lead_facts = " ".join(sentences[:2]) if sentences else ""
     fallback_vo = _sanitize_voiceover_script(f"{pl_title}. {lead_facts} {fallback_q}")
 
