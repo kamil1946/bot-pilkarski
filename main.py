@@ -37,8 +37,8 @@ ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 
 VOICE_NAME = "pl-PL-MarekNeural"
-VOICE_RATE = "+15%"
-VOICE_PITCH = "+6Hz"
+VOICE_RATE = "+20%"
+VOICE_PITCH = "+7Hz"
 
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
@@ -185,7 +185,6 @@ DEDUP_STOPWORDS = {
 }
 
 OLD_YEARS_PATTERN = re.compile(r'\b(200\d|201\d|2020|2021|2022)\b')
-RECENT_YEARS_PATTERN = re.compile(r'\b(2024|2025|2026)\b')
 
 def sanitize_url(raw_url):
     u = (raw_url or "").strip()
@@ -526,7 +525,7 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= SILNIK ZDJĘĆ (OG:IMAGE Z ARTYKUŁU DO TIKTOKA + WIKIMEDIA NA WWW) =================
+# ================= SILNIK ZDJĘĆ (WIELE ZDJĘĆ DO MONTAŻU + WIKIMEDIA NA WWW) =================
 def is_valid_photo_url(url):
     if not url:
         return False
@@ -706,31 +705,57 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
         for rq in recent_queries:
             img, credit = fetch_wikimedia_commons_image(rq, club_hint=club_clean, prefer_recent=True)
             if img:
-                print(f"[FOTO-WWW-AKTUALNE] Znaleziono świeże zdjęcie ({rq})")
                 return img, credit
 
         img, credit = fetch_wikimedia_commons_image(f"{person} football match", club_hint=club_clean, prefer_recent=False)
         if img:
-            print(f"[FOTO-WWW-MECZOWE] Znaleziono zdjęcie dla: {person}")
             return img, credit
 
         for q in (f"{person} footballer", f"{person} football manager", person):
             img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
             if img:
-                print(f"[FOTO-WWW-WIKI] Znaleziono zdjęcie piłkarskie dla: {person}")
                 return img, credit
 
     stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_clean}")
     if stadium_name:
         img, credit = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
         if img:
-            print(f"[FOTO-WWW-STADION] Dopasowano stadion: {stadium_name}")
             return img, credit
 
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
 
-# ================= GENERATOR NOWOCZESNEGO MONTAŻU TV/TIKTOK + LEKTOR =================
+def collect_video_photo_pool(article_images, legal_img_url, people_list, club_or_topic, orig_title="", pl_title=""):
+    """Zbiera pakiet 4–6 RÓŻNYCH zdjęć (z artykułu + piłkarze + stadion), żeby wideo było maksymalnie dynamiczne."""
+    pool = []
+    for u in (article_images or []):
+        if u and u not in pool:
+            pool.append(u)
+    if legal_img_url and legal_img_url not in pool:
+        pool.append(legal_img_url)
+
+    for person in (people_list or [])[:3]:
+        img, _ = fetch_wikimedia_commons_image(f"{person} 2026", club_hint=club_or_topic, prefer_recent=False)
+        if img and img not in pool:
+            pool.append(img)
+        if len(pool) >= 5:
+            break
+
+    stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_or_topic}")
+    if stadium_name and len(pool) < 6:
+        s_img, _ = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
+        if s_img and s_img not in pool:
+            pool.append(s_img)
+
+    for fb in FALLBACK_IMAGES:
+        if len(pool) >= 4:
+            break
+        if fb not in pool:
+            pool.append(fb)
+
+    return pool[:6]
+
+# ================= DOPAMINOWY GENERATOR WIDEO TIKTOK (ZERO SLAJDÓW, SZYBKIE CIĘCIA, B-ROLL) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -741,7 +766,7 @@ def load_font_safe(size, bold=True):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
 
-def load_white_logo(target_height=44):
+def load_white_logo(target_height=42):
     logo_img = None
     try:
         if os.path.exists(LOGO_PATH):
@@ -770,10 +795,10 @@ def download_image_rgba(url):
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
     req = urllib.request.Request(clean_u, headers=headers)
-    with urllib.request.urlopen(req, timeout=14) as res:
+    with urllib.request.urlopen(req, timeout=12) as res:
         img = Image.open(io.BytesIO(res.read())).convert("RGBA")
-        if img.width < 420 or img.height < 260:
-            raise ValueError(f"Zbyt mała rozdzielczość obrazu ({img.width}x{img.height})")
+        if img.width < 380 or img.height < 240:
+            raise ValueError(f"Zbyt mała rozdzielczość ({img.width}x{img.height})")
         return img
 
 def fit_summary_cleanly(summary_text, max_chars=155):
@@ -792,235 +817,128 @@ def fit_summary_cleanly(summary_text, max_chars=155):
 
 def _enhance_sports_photo(img):
     rgb = img.convert("RGB")
-    rgb = ImageEnhance.Contrast(rgb).enhance(1.14)
-    rgb = ImageEnhance.Color(rgb).enhance(1.16)
-    rgb = ImageEnhance.Sharpness(rgb).enhance(1.22)
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.18)
+    rgb = ImageEnhance.Color(rgb).enhance(1.22)
+    rgb = ImageEnhance.Sharpness(rgb).enhance(1.25)
     return rgb.convert("RGBA")
 
-def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Unsplash (CC0)", W=1080, H=1920):
-    bg = None
-    actual_credit = img_credit or "Unsplash (CC0)"
-    attempts = [(img_url, actual_credit)]
-    if backup_url and backup_url != img_url:
-        attempts.append((backup_url, backup_credit))
-    attempts.append((FALLBACK_IMAGES[0], "Unsplash (CC0)"))
+def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920, crop_mode="center"):
+    """
+    Tworzy pełnoekranowy, kinowy kadr 9:16 BEZ ŻADNYCH PUDEŁEK Z TEKSTEM.
+    crop_mode pozwala zrobić z jednego zdjęcia ujęcie szerokie oraz mocne zbliżenie na akcję.
+    """
+    bg = _enhance_sports_photo(raw_img)
+    if crop_mode == "closeup":
+        cw = int(bg.width * 0.72)
+        ch = int(bg.height * 0.72)
+        left_c = (bg.width - cw) // 2
+        top_c = max(0, int((bg.height - ch) * 0.25))
+        bg = bg.crop((left_c, top_c, left_c + cw, top_c + ch))
 
-    for candidate_url, candidate_credit in attempts:
-        if not candidate_url:
-            continue
-        try:
-            bg = download_image_rgba(candidate_url)
-            actual_credit = candidate_credit
-            break
-        except Exception as e:
-            print(f"Próba pobrania tła ({candidate_url}) nieudana: {e}")
-
-    if not bg:
-        return Image.new("RGBA", (W, H), (14, 16, 28, 255)), actual_credit
-
-    bg = _enhance_sports_photo(bg)
     bg_ratio = bg.width / max(1, bg.height)
 
-    if bg_ratio > 1.22:
+    if bg_ratio > 1.25:
+        # Rozmyte tło 9:16 + ostry, powiększony kadr w centrum (wyższy niż wcześniej, żeby wypełniał 65% ekranu)
         fill_h = H
         fill_w = int(fill_h * bg_ratio)
-        blurred_bg = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
-        left_b = max(0, (fill_w - W) // 2)
-        blurred_bg = blurred_bg.crop((left_b, 0, left_b + W, H)).filter(ImageFilter.GaussianBlur(radius=24))
-        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 130)))
+        blurred = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
+        lb = max(0, (fill_w - W) // 2)
+        blurred = blurred.crop((lb, 0, lb + W, H)).filter(ImageFilter.GaussianBlur(radius=26))
+        blurred = Image.alpha_composite(blurred, Image.new("RGBA", (W, H), (6, 8, 16, 145)))
 
-        fg_w = W
+        fg_w = int(W * 1.18)
         fg_h = int(fg_w / bg_ratio)
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
+        fg = fg.crop(((fg_w - W) // 2, 0, (fg_w - W) // 2 + W, fg_h))
 
-        paste_y = 140
-        blurred_bg.paste(fg, (0, paste_y))
+        paste_y = max(140, (H - fg_h) // 2 - 80)
+        blurred.paste(fg, (0, paste_y))
 
-        fade_mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        d_mask = ImageDraw.Draw(fade_mask)
-        for dy in range(55):
-            alpha = int(215 * (1 - dy / 55))
-            d_mask.line([(0, paste_y + dy), (W, paste_y + dy)], fill=(8, 10, 18, alpha))
-        bottom_edge = paste_y + fg_h
-        for dy in range(115):
-            alpha = int(248 * (dy / 115))
-            if bottom_edge - 115 + dy < H:
-                d_mask.line([(0, bottom_edge - 115 + dy), (W, bottom_edge - 115 + dy)], fill=(8, 10, 18, alpha))
-
-        final_canvas = Image.alpha_composite(blurred_bg, fade_mask)
-        return final_canvas, actual_credit
-
-    target_ratio = W / H
-    if bg_ratio > target_ratio:
-        new_h = H
-        new_w = int(new_h * bg_ratio)
+        mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        dm = ImageDraw.Draw(mask)
+        for dy in range(70):
+            a = int(225 * (1 - dy / 70))
+            dm.line([(0, paste_y + dy), (W, paste_y + dy)], fill=(6, 8, 16, a))
+        bottom_y = paste_y + fg_h
+        for dy in range(90):
+            a = int(235 * (dy / 90))
+            if bottom_y - 90 + dy < H:
+                dm.line([(0, bottom_y - 90 + dy), (W, bottom_y - 90 + dy)], fill=(6, 8, 16, a))
+        canvas = Image.alpha_composite(blurred, mask)
     else:
-        new_w = W
-        new_h = int(new_w / bg_ratio)
+        target_ratio = W / H
+        if bg_ratio > target_ratio:
+            nh = H
+            nw = int(nh * bg_ratio)
+        else:
+            nw = W
+            nh = int(nw / bg_ratio)
+        resized = bg.resize((nw, nh), Image.Resampling.LANCZOS)
+        left = max(0, (nw - W) // 2)
+        top = 0
+        canvas = resized.crop((left, top, left + W, min(nh, top + H)))
 
-    bg = bg.resize((new_w, new_h), Image.Resampling.LANCZOS)
-    left = max(0, (new_w - W) // 2)
-    top = 0
-    bg = bg.crop((left, top, left + W, min(new_h, top + H)))
-    return bg, actual_credit
+    # Lekki gradient tylko na górze (pod logo) i dole (pod napisy) — środek pozostaje 100% czysty!
+    grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dg = ImageDraw.Draw(grad)
+    for y in range(210):
+        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(205 * (1 - y / 210))))
+    for y in range(1180, H):
+        r = min(1.0, (y - 1180) / 560)
+        dg.line([(0, y), (W, y)], fill=(5, 6, 12, int(230 * (r ** 1.3))))
+    canvas = Image.alpha_composite(canvas, grad)
 
-def _draw_lower_third_gradient(W, H, top_y=640):
-    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ov)
-    for y in range(240):
-        d.line([(0, y), (W, y)], fill=(6, 8, 14, int(210 * (1 - y / 240))))
-    for y in range(top_y, H):
-        ratio = min(1.0, (y - top_y) / 600)
-        d.line([(0, y), (W, y)], fill=(8, 10, 18, int(252 * (ratio ** 1.15))))
-    return ov
-
-def _draw_top_bar_and_segments(canvas, draw, badge_rgb, active_idx, total=5):
-    W = canvas.width
-    text_start_x = 60
-    logo_img = load_white_logo(target_height=44)
-    if logo_img:
-        canvas.paste(logo_img, (60, 56), logo_img)
-        text_start_x = 60 + logo_img.width + 14
-
-    font_brand = load_font_safe(36, bold=True)
-    draw.text((text_start_x, 58), "PITCH", font=font_brand, fill=(255, 255, 255, 255))
-    pw = draw.textbbox((0, 0), "PITCH", font=font_brand)[2]
-    draw.text((text_start_x + pw + 8, 58), "ZONE", font=font_brand, fill=(*badge_rgb, 255))
-
-    seg_gap = 10
-    margin_x = 60
-    usable_w = W - margin_x * 2 - seg_gap * (total - 1)
-    seg_w = usable_w // total
-    for i in range(total):
-        sx = margin_x + i * (seg_w + seg_gap)
-        fill_col = (255, 230, 0, 255) if i == active_idx else ((*badge_rgb, 230) if i < active_idx else (255, 255, 255, 80))
-        draw.rounded_rectangle([(sx, 28), (sx + seg_w, 36)], radius=4, fill=fill_col)
-
-def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text, backup_url=None, backup_credit="Unsplash (CC0)"):
-    W, H = 1080, 1920
+    draw = ImageDraw.Draw(canvas)
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
-    badge_label = (badge_text or "NEWS").upper()
-    base_bg, actual_credit = _prepare_base_photo(
-        img_url, img_credit, backup_url=backup_url, backup_credit=backup_credit, W=W, H=H
-    )
 
-    output_paths = []
-    font_badge = load_font_safe(25, bold=True)
-    font_source = load_font_safe(18, bold=False)
-    credit_short = (actual_credit or source_name)[:34]
+    # Minimalistyczny branding + mała pigułka ligi u góry
+    text_x = 54
+    logo = load_white_logo(target_height=40)
+    if logo:
+        canvas.paste(logo, (54, 52), logo)
+        text_x = 54 + logo.width + 12
 
-    # ==================== SLAJD 1: VIRAL HOOK (TV LOWER THIRD) ====================
-    s1 = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=640))
-    d1 = ImageDraw.Draw(s1)
-    _draw_top_bar_and_segments(s1, d1, badge_rgb, active_idx=0, total=5)
+    f_brand = load_font_safe(34, bold=True)
+    draw.text((text_x, 54), "PITCH", font=f_brand, fill=(255, 255, 255, 255))
+    pw = draw.textbbox((0, 0), "PITCH", font=f_brand)[2]
+    draw.text((text_x + pw + 7, 54), "ZONE", font=f_brand, fill=(*badge_rgb, 255))
 
-    font_hook = load_font_safe(68, bold=True)
-    wrapped_hook = textwrap.wrap(hook_title.upper(), width=19)[:3]
-    hook_h = len(wrapped_hook) * 82
-    hook_bottom = H - 590
-    hook_top = hook_bottom - hook_h
-    badge_top = hook_top - 76
+    pill_txt = f"🔴 {(badge_text or 'PILNE').upper()}"
+    f_pill = load_font_safe(22, bold=True)
+    p_box = draw.textbbox((0, 0), pill_txt, font=f_pill)
+    p_w = (p_box[2] - p_box[0]) + 32
+    draw.rounded_rectangle([(W - 54 - p_w, 50), (W - 54, 94)], radius=22, fill=(18, 20, 32, 220), outline=(*badge_rgb, 240), width=3)
+    draw.text((W - 54 - p_w + 16, 59), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    pilne_txt = "⚡ PILNE"
-    p_w = d1.textbbox((0, 0), pilne_txt, font=font_badge)[2] + 38
-    d1.rounded_rectangle([(60, badge_top), (60 + p_w, badge_top + 50)], radius=12, fill=(220, 38, 38, 255))
-    d1.text((79, badge_top + 11), pilne_txt, font=font_badge, fill=(255, 255, 255, 255))
+    return canvas
 
-    b_w = d1.textbbox((0, 0), badge_label, font=font_badge)[2] + 40
-    d1.rounded_rectangle([(60 + p_w + 14, badge_top), (60 + p_w + 14 + b_w, badge_top + 50)], radius=12, fill=(*badge_rgb, 255))
-    d1.text((80 + p_w + 14, badge_top + 11), badge_label, font=font_badge, fill=(255, 255, 255, 255))
+def generate_dopamine_broll_frames(photo_urls, badge_text, cat_code):
+    """
+    Generuje 8 dynamicznych ujęć B-Roll (różne zdjęcia + zbliżenia) oraz 1 okładkę na Discorda.
+    """
+    loaded_photos = []
+    for u in photo_urls:
+        try:
+            loaded_photos.append(download_image_rgba(u))
+        except Exception:
+            continue
+        if len(loaded_photos) >= 5:
+            break
 
-    d1.rectangle([(60, hook_top + 6), (72, hook_top + hook_h - 6)], fill=(255, 230, 0, 255))
-    cy = hook_top
-    for line in wrapped_hook:
-        d1.text((94, cy + 4), line, font=font_hook, fill=(0, 0, 0, 230))
-        d1.text((92, cy), line, font=font_hook, fill=(255, 255, 255, 255))
-        cy += 82
+    if not loaded_photos:
+        loaded_photos.append(Image.new("RGBA", (1080, 1920), (14, 16, 28, 255)))
 
-    d1.text((60, hook_bottom + 18), f"Źródło: {source_name}  •  Foto: {credit_short}", font=font_source, fill=(190, 195, 210, 220))
-    p1 = "slajd_1_hook.png"
-    s1.convert("RGB").save(p1, "PNG", optimize=True)
-    output_paths.append(p1)
+    broll_paths = []
+    # Tworzymy sekwencję 8 ujęć naprzemiennie z różnych zdjęć i różnych kadrów (szeroki / close-up)
+    for i in range(8):
+        src_img = loaded_photos[i % len(loaded_photos)]
+        mode = "closeup" if (i % 2 == 1) else "center"
+        frame = _render_fullscreen_broll_frame(src_img, badge_text, cat_code, crop_mode=mode)
+        out_p = f"broll_{i}.png"
+        frame.convert("RGB").save(out_p, "PNG", optimize=True)
+        broll_paths.append(out_p)
 
-    # ==================== SLAJDY 2, 3, 4: ZDJĘCIE NA ŻYWO + DOLNY PASEK FAKTÓW ====================
-    clean_facts = [strip_article_noise(f) for f in (facts_list or []) if strip_article_noise(f)][:3]
-    while len(clean_facts) < 3:
-        clean_facts.append("Pełne kulisy oraz statystyki znajdziesz na portalu PITCHZONE.PL.")
-
-    fact_tags = ["FAKT #1 • CO SIĘ STAŁO?", "FAKT #2 • KULISY SPRAWY", "FAKT #3 • CO DALEJ?"]
-
-    for idx, fact_text in enumerate(clean_facts):
-        sf = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=620))
-        df = ImageDraw.Draw(sf)
-        _draw_top_bar_and_segments(sf, df, badge_rgb, active_idx=idx + 1, total=5)
-
-        panel_top = 935
-        panel_bottom = 1350
-        df.rounded_rectangle(
-            [(56, panel_top), (W - 56, panel_bottom)],
-            radius=28,
-            fill=(14, 17, 28, 238),
-            outline=(*badge_rgb, 240),
-            width=4
-        )
-        df.rounded_rectangle([(84, panel_top - 24), (84 + 380, panel_top + 24)], radius=12, fill=(*badge_rgb, 255))
-        df.text((104, panel_top - 13), fact_tags[idx], font=load_font_safe(23, bold=True), fill=(255, 255, 255, 255))
-
-        f_fact = load_font_safe(46, bold=True)
-        wrapped_f = textwrap.wrap(fact_text, width=28)[:4]
-        text_block_h = len(wrapped_f) * 60
-        ty = panel_top + 48 + max(0, (panel_bottom - panel_top - 64 - text_block_h) // 2)
-
-        for line in wrapped_f:
-            df.text((88, ty + 3), line, font=f_fact, fill=(0, 0, 0, 210))
-            df.text((86, ty), line, font=f_fact, fill=(255, 255, 255, 255))
-            ty += 60
-
-        pf = f"slajd_{idx + 2}_fakt.png"
-        sf.convert("RGB").save(pf, "PNG", optimize=True)
-        output_paths.append(pf)
-
-    # ==================== SLAJD 5: WERDYKT KIBICÓW + ZDJĘCIE W TLE ====================
-    s5 = Image.alpha_composite(base_bg.copy(), _draw_lower_third_gradient(W, H, top_y=580))
-    d5 = ImageDraw.Draw(s5)
-    _draw_top_bar_and_segments(s5, d5, badge_rgb, active_idx=4, total=5)
-
-    q_top = 890
-    q_bottom = 1365
-    d5.rounded_rectangle(
-        [(56, q_top), (W - 56, q_bottom)],
-        radius=28,
-        fill=(14, 17, 28, 242),
-        outline=(255, 230, 0, 245),
-        width=4
-    )
-
-    tag_txt = "🔥 WERDYKT KIBICÓW • DAJ ZNAĆ!"
-    tw = d5.textbbox((0, 0), tag_txt, font=font_badge)[2] + 44
-    d5.rounded_rectangle([((W - tw) // 2, q_top - 25), ((W + tw) // 2, q_top + 25)], radius=14, fill=(220, 38, 38, 255))
-    d5.text(((W - tw) // 2 + 22, q_top - 13), tag_txt, font=font_badge, fill=(255, 255, 255, 255))
-
-    q_clean = strip_article_noise(question_text) or "Kto ma tu rację? Napisz swoje zdanie w komentarzu!"
-    f_q = load_font_safe(50, bold=True)
-    wrapped_q = textwrap.wrap(q_clean, width=25)[:4]
-    qh = len(wrapped_q) * 64
-    qy = q_top + 48 + max(0, (310 - qh) // 2)
-
-    for line in wrapped_q:
-        lw = d5.textbbox((0, 0), line, font=f_q)[2]
-        d5.text(((W - lw) // 2, qy), line, font=f_q, fill=(255, 255, 255, 255))
-        qy += 64
-
-    cta_txt = "Pełny artykuł i tabele na PITCHZONE.PL 👇"
-    f_cta = load_font_safe(28, bold=True)
-    cw = d5.textbbox((0, 0), cta_txt, font=f_cta)[2]
-    d5.text(((W - cw) // 2, q_bottom - 54), cta_txt, font=f_cta, fill=(255, 230, 0, 255))
-
-    p5 = "slajd_5_dyskusja.png"
-    s5.convert("RGB").save(p5, "PNG", optimize=True)
-    output_paths.append(p5)
-
-    return output_paths
+    return broll_paths
 
 def _format_ass_timestamp(seconds):
     cs = int(round(max(0.0, seconds) * 100))
@@ -1033,6 +951,10 @@ def _format_ass_timestamp(seconds):
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
 def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass"):
+    """
+    Dopaminowe napisy po 1–2 słowa na środku ekranu (Alignment=5) z efektem powiększenia (pop-in)
+    i zmianą kolorów (biały / neonowy żółty / czerwony akcent).
+    """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -1057,31 +979,35 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: TikTokPop,DejaVu Sans,84,&H0000E6FF,&H00FFFFFF,&H00000000,&HB0000000,"
-        "-1,0,0,0,100,100,1.5,0,1,9,5,2,65,65,360,1\n\n"
+        "Style: TikTokPop,DejaVu Sans,94,&H0000E6FF,&H00FFFFFF,&H00000000,&HC8000000,"
+        "-1,0,0,0,100,100,2,0,1,10,6,5,55,55,0,1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
 
     total_chars = sum(len(" ".join(c)) for c in chunks) or 1
-    usable_dur = max(2.0, total_duration - 0.20)
-    curr_t = 0.03
+    usable_dur = max(2.0, total_duration - 0.15)
+    curr_t = 0.02
     events = []
+
+    accent_colors = [r"&H0000E6FF&", r"&H003333FF&", r"&H0000FF88&"]  # Żółty, Czerwony, Neonowy zielony
 
     for idx, word_list in enumerate(chunks, start=1):
         raw_str = " ".join(word_list).upper()
-        seg_dur = max(0.36, usable_dur * (len(raw_str) / total_chars))
+        seg_dur = max(0.30, usable_dur * (len(raw_str) / total_chars))
         end_t = min(total_duration, curr_t + seg_dur)
         if idx == len(chunks):
-            end_t = max(end_t, total_duration - 0.03)
+            end_t = max(end_t, total_duration - 0.02)
 
         upper_words = [w.upper() for w in word_list]
-        if len(upper_words) == 2:
-            styled_text = r"{\c&H00FFFFFF&}" + upper_words[0] + r" {\c&H0000E6FF&}" + upper_words[1]
-        else:
-            styled_text = r"{\c&H0000E6FF&}" + upper_words[0]
+        hl_color = accent_colors[idx % len(accent_colors)]
 
-        pop_tag = r"{\fscx86\fscy86\t(0,65,\fscx106\fscy106)\t(65,130,\fscx100\fscy100)}"
+        if len(upper_words) == 2:
+            styled_text = r"{\c&H00FFFFFF&}" + upper_words[0] + r" {\c" + hl_color + "}" + upper_words[1]
+        else:
+            styled_text = r"{\c" + hl_color + "}" + upper_words[0]
+
+        pop_tag = r"{\fscx78\fscy78\t(0,55,\fscx112\fscy112)\t(55,115,\fscx100\fscy100)}"
         events.append(
             f"Dialogue: 0,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{styled_text}"
         )
@@ -1136,7 +1062,7 @@ def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
     payload = json.dumps({
         "text": script_text,
         "model_id": "eleven_multilingual_v2",
-        "voice_settings": {"stability": 0.40, "similarity_boost": 0.78, "style": 0.50}
+        "voice_settings": {"stability": 0.35, "similarity_boost": 0.80, "style": 0.55}
     }).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -1151,18 +1077,23 @@ def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
         with urllib.request.urlopen(req, timeout=25) as res:
             with open(audio_path, "wb") as f:
                 f.write(res.read())
-        print("[TTS-ELEVENLABS] Wygenerowano ultrarealistyczny głos lektora!")
         return True
-    except Exception as e:
-        print(f"Błąd ElevenLabs (przełączam na głos Edge TTS): {e}")
+    except Exception:
         return False
 
 async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     communicate = edge_tts.Communicate(script_text, VOICE_NAME, rate=VOICE_RATE, pitch=VOICE_PITCH)
     await communicate.save(audio_path)
 
-def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    if not slide_paths or len(slide_paths) < 5:
+def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
+    """
+    Dopaminowy montaż TikTok:
+    - 8 szybkich cięć co ~1.3s z różnych ujęć B-Roll,
+    - błysk (flash) + szybki zoom-punch przy każdym cięciu,
+    - wielkie napisy słowo-po-słowie na środku ekranu,
+    - 808 Bass Hit na każdym cięciu + pulsujący bit 128 BPM w tle (syntezowany w FFmpeg!).
+    """
+    if not broll_paths or len(broll_paths) < 8:
         return None
 
     display_script = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', voiceover_script or "")
@@ -1180,79 +1111,87 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
 
     probe = subprocess.run([ffmpeg_exe, "-i", audio_path], stderr=subprocess.PIPE, text=True)
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr or "")
-    if m:
-        audio_dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
-    else:
-        audio_dur = 11.5
+    audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
 
-    total_dur = max(9.5, audio_dur + 0.35)
-
-    weights = [0.22, 0.19, 0.19, 0.19, 0.21]
-    durations = [max(1.7, total_dur * w) for w in weights]
-    total_dur = sum(durations)
-
+    total_dur = max(9.0, audio_dur + 0.30)
+    num_clips = 8
+    clip_dur = total_dur / num_clips
     fps = 30
-    frames = [int(round(d * fps)) for d in durations]
+    clip_frames = max(24, int(round(clip_dur * fps)))
+    total_dur = num_clips * (clip_frames / fps)
 
     ass_path = _build_tiktok_ass_captions(display_script, total_dur, ass_path="napisy.ass")
 
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
 
-    zoom_exprs = [
-        f"[0:v]scale=2160:3840,zoompan=z='min(zoom+0.0028,1.22)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[0]}:s=1080x1920:fps={fps},format=yuv420p[v0];",
-        f"[1:v]scale=2160:3840,zoompan=z='1.14-0.0018*on':x='iw/2-(iw/zoom/2)+on*1.2':y='ih/2-(ih/zoom/2)':d={frames[1]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v1];",
-        f"[2:v]scale=2160:3840,zoompan=z='min(1.04+0.0020*on,1.18)':x='iw/2-(iw/zoom/2)-on*1.2':y='ih/2-(ih/zoom/2)':d={frames[2]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v2];",
-        f"[3:v]scale=2160:3840,zoompan=z='1.15-0.0018*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)-on*0.9':d={frames[3]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.08:color=white,format=yuv420p[v3];",
-        f"[4:v]scale=2160:3840,zoompan=z='min(1.02+0.0025*on,1.20)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[4]}:s=1080x1920:fps={fps},fade=t=in:st=0:d=0.10:color=white,format=yuv420p[v4];",
+    # 8 różnych agresywnych ruchów kamery (zoom-in punch, zoom-out, pan prawo/lewo + mikro-shake)
+    motion_presets = [
+        f"z='min(1.02+0.0045*on,1.24)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.22-0.0040*on,1.03)':x='iw/2-(iw/zoom/2)+on*1.8':y='ih/2-(ih/zoom/2)'",
+        f"z='min(1.03+0.0042*on,1.22)':x='iw/2-(iw/zoom/2)-on*1.8':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.20-0.0038*on,1.02)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)+on*1.5'",
+        f"z='min(1.02+0.0048*on,1.25)':x='iw/2-(iw/zoom/2)+sin(on/4)*14':y='ih/2-(ih/zoom/2)'",
+        f"z='max(1.23-0.0042*on,1.03)':x='iw/2-(iw/zoom/2)-on*1.6':y='ih/2-(ih/zoom/2)'",
+        f"z='min(1.04+0.0040*on,1.22)':x='iw/2-(iw/zoom/2)+on*1.6':y='ih/2-(ih/zoom/2)'",
+        f"z='min(1.02+0.0050*on,1.26)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
     ]
 
-    concat_and_fx = (
-        f"[v0][v1][v2][v3][v4]concat=n=5:v=1:a=0[vcat];"
-        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=14:color={hex_bar_color}:t=fill[vprog]"
+    video_filters = []
+    for idx in range(num_clips):
+        flash_fx = ",fade=t=in:st=0:d=0.06:color=white" if idx > 0 else ""
+        video_filters.append(
+            f"[{idx}:v]scale=2160:3840,zoompan={motion_presets[idx]}:d={clip_frames}:s=1080x1920:fps={fps}{flash_fx},format=yuv420p[v{idx}];"
+        )
+
+    concat_inputs = "".join(f"[v{i}]" for i in range(num_clips))
+    video_filters.append(
+        f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vcat];"
+        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog]"
     )
 
-    filter_parts = zoom_exprs + [concat_and_fx]
     last_label = "vprog"
-
     if ass_path and os.path.exists(ass_path):
         ass_escaped = ass_path.replace("\\", "/").replace(":", "\\:")
-        filter_parts.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
+        video_filters.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
         last_label = "vout"
 
-    c1_ms = int(durations[0] * 1000)
-    c2_ms = int((durations[0] + durations[1]) * 1000)
-    c3_ms = int((durations[0] + durations[1] + durations[2]) * 1000)
-    c4_ms = int((durations[0] + durations[1] + durations[2] + durations[3]) * 1000)
+    # Syntezowane dźwięki przejść (808 sub-bass hit przy każdym z 7 cięć)
+    cut_delays = [int((i * clip_frames / fps) * 1000) for i in range(1, num_clips)]
+    splits = "".join(f"[h{i}]" for i in range(len(cut_delays)))
+    delays = "".join(f"[h{i}]adelay={ms}|{ms}[d{i}];" for i, ms in enumerate(cut_delays))
+    mix_ins = "".join(f"[d{i}]" for i in range(len(cut_delays)))
 
     sfx_filter = (
-        f";aevalsrc='0.35*sin(2*PI*(140-90*t)*t)*exp(-18*t)':s=44100:d=0.18[hit];"
-        f"[hit]asplit=4[h1][h2][h3][h4];"
-        f"[h1]adelay={c1_ms}|{c1_ms}[d1];"
-        f"[h2]adelay={c2_ms}|{c2_ms}[d2];"
-        f"[h3]adelay={c3_ms}|{c3_ms}[d3];"
-        f"[h4]adelay={c4_ms}|{c4_ms}[d4];"
-        f"[d1][d2][d3][d4]amix=inputs=4:normalize=0[sfx]"
+        f";aevalsrc='0.48*sin(2*PI*(155-105*t)*t)*exp(-16*t)':s=44100:d=0.20[hit];"
+        f"[hit]asplit={len(cut_delays)}{splits};"
+        f"{delays}"
+        f"{mix_ins}amix=inputs={len(cut_delays)}:normalize=0[sfx]"
     )
-    filter_parts.append(sfx_filter)
+    video_filters.append(sfx_filter)
 
     has_bg_music = os.path.exists(BG_MUSIC_PATH)
     if has_bg_music:
-        filter_parts.append(";[5:a]loudnorm=I=-15:TP=-1.5:LRA=11[voice];[6:a]volume=0.13[bgm];[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]")
+        video_filters.append(
+            f";[{num_clips}:a]loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f"[{num_clips + 1}:a]volume=0.16[bgm];"
+            f"[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
+        )
     else:
-        filter_parts.append(";[5:a]loudnorm=I=-15:TP=-1.5:LRA=11[voice];[voice][sfx]amix=inputs=2:duration=first:normalize=0[aout]")
+        # Syntezowany w FFmpeg dynamiczny, głęboki puls sportowy 128 BPM w tle (bez potrzeby pliku MP3!)
+        video_filters.append(
+            f";aevalsrc='0.065*sin(2*PI*55*t)*exp(-14*mod(t,0.46875))+0.025*sin(2*PI*110*t)*exp(-22*mod(t+0.234,0.46875))':s=44100:d={total_dur:.2f}[pulse];"
+            f"[{num_clips}:a]loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f"[voice][pulse][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
+        )
 
-    filter_complex = "".join(filter_parts)
+    filter_complex = "".join(video_filters)
 
-    cmd = [
-        ffmpeg_exe, "-y",
-        "-loop", "1", "-t", f"{durations[0]:.2f}", "-i", slide_paths[0],
-        "-loop", "1", "-t", f"{durations[1]:.2f}", "-i", slide_paths[1],
-        "-loop", "1", "-t", f"{durations[2]:.2f}", "-i", slide_paths[2],
-        "-loop", "1", "-t", f"{durations[3]:.2f}", "-i", slide_paths[3],
-        "-loop", "1", "-t", f"{durations[4]:.2f}", "-i", slide_paths[4],
-        "-i", audio_path,
-    ]
+    cmd = [ffmpeg_exe, "-y"]
+    clip_sec = clip_frames / fps
+    for p in broll_paths[:num_clips]:
+        cmd.extend(["-loop", "1", "-t", f"{clip_sec:.3f}", "-i", p])
+    cmd.extend(["-i", audio_path])
     if has_bg_music:
         cmd.extend(["-stream_loop", "-1", "-i", BG_MUSIC_PATH])
 
@@ -1267,11 +1206,12 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     ])
 
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-TV-CUT] Wygenerowano dynamiczny montaż z efektami flash & SFX ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-DOPAMINA-8CUT] Wygenerowano szybki montaż B-Roll ({total_dur:.1f}s): {output_video}")
     return output_video
 
-def fetch_source_facts_and_og_image(url, fallback_summary):
-    og_img = None
+def fetch_source_facts_and_images(url, fallback_summary):
+    """Pobiera treść artykułu ORAZ wszystkie sensowne zdjęcia ze środka strony pod montaż B-Roll."""
+    article_images = []
     try:
         clean_u = sanitize_url(url)
         req = urllib.request.Request(clean_u, headers={
@@ -1280,21 +1220,30 @@ def fetch_source_facts_and_og_image(url, fallback_summary):
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
 
+        bad_img_tokens = ("logo", "default", "placeholder", "icon", "avatar", "brand", "bbc_sport", "site-icon", "emoji", "spinner", "pixel", "1x1", ".svg", ".gif")
+
         og_patterns = [
             r'<meta[^>]+(?:property|name)=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
             r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']og:image["\']',
             r'<meta[^>]+(?:property|name)=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
-            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']twitter:image["\']',
         ]
         for pat in og_patterns:
             m = re.search(pat, page_html, flags=re.IGNORECASE)
             if m:
-                candidate = sanitize_url(html.unescape(m.group(1)))
-                bad_og = ("logo", "default", "placeholder", "icon", "avatar", "brand", "bbc_sport", "site-icon")
-                if candidate.startswith("http") and not any(b in candidate.lower() for b in bad_og):
-                    og_img = candidate
-                    print(f"[FOTO-NEWS-OG] Znaleziono oryginalne zdjęcie artykułu: {og_img[:75]}...")
-                    break
+                cand = sanitize_url(html.unescape(m.group(1)))
+                if cand.startswith("http") and not any(b in cand.lower() for b in bad_img_tokens):
+                    if cand not in article_images:
+                        article_images.append(cand)
+
+        img_tags = re.findall(r'<img[^>]+(?:src|data-src)=["\'](https?://[^"\']+)["\']', page_html, flags=re.IGNORECASE)
+        for src in img_tags:
+            cand = sanitize_url(html.unescape(src))
+            if not any(b in cand.lower() for b in bad_img_tokens):
+                if any(ext in cand.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
+                    if cand not in article_images:
+                        article_images.append(cand)
+            if len(article_images) >= 5:
+                break
 
         page_html = re.sub(r'<(script|style|nav|header|footer|button|aside)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
         raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
@@ -1314,10 +1263,10 @@ def fetch_source_facts_and_og_image(url, fallback_summary):
                 break
 
         if paragraphs:
-            return "\n".join(paragraphs), og_img
+            return "\n".join(paragraphs), article_images
     except Exception as e:
         print(f"Nie udało się odczytać źródła {url}: {e}")
-    return clean_html(fallback_summary), og_img
+    return clean_html(fallback_summary), article_images
 
 def get_available_flash_models():
     if not GEMINI_API_KEY:
@@ -1376,26 +1325,24 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     cleaned_source_text = strip_article_noise(source_text)
     if GEMINI_API_KEY and models_list:
         prompt = (
-            f"Jesteś topowym polskim twórcą rolek piłkarskich na TikToka (styl kanałów z milionowymi zasięgami — żywy, mówiony, emocjonalny, bez redakcyjnego drętwego języka).\n"
+            f"Jesteś topowym polskim twórcą viralowych rolek piłkarskich na TikToka (styl kanałów z milionowymi zasięgami — dynamiczny, emocjonalny, bez redakcyjnego drętwego języka).\n"
             f"Na podstawie artykułu ze źródła ({source_name}) przygotuj materiały na portal oraz scenariusz dla lektora.\n\n"
             f"JAK MA BRZMIEĆ 'voiceover_script' (KLUCZOWE!):\n"
             f"- Pisz dokładnie tak, jak mówi charyzmatyczny prowadzący na TikToku — krótkimi, mocnymi zdaniami, z naturalnymi pauzami (przecinki, kropki, wykrzykniki).\n"
             f"- ZAKAZ drętwych zwrotów typu: 'Jak informują media', 'Według doniesień', 'W dniu dzisiejszym', 'Warto zaznaczyć'.\n"
-            f"- Struktura 4 kroków (łącznie 36–46 słów, ok. 12–14 sekund mówienia):\n"
+            f"- Struktura 4 kroków (łącznie 34–44 słów, ok. 11–13 sekund mówienia):\n"
             f"  1) HOOK (max 6 słów — uderzenie od 1. sekundy!): np. 'W szatni aż kipi po tym meczu!' lub 'Nikt nie spodziewał się takiego ruchu!'\n"
             f"  2) KONKRET (2 krótkie zdania z nazwiskami, liczbami i faktem z artykułu).\n"
             f"  3) STAWKA (1 krótkie zdanie, co to zmienia w tabeli, transferze lub szatni).\n"
             f"  4) PROWOKACJA (bezpośrednie pytanie do widza na koniec, które wymusza komentarz): np. 'Dobra decyzja czy totalny strzał w kolano? Daj znać w komentarzu!'\n\n"
-            f"PRZYKŁAD IDEALNEGO 'voiceover_script':\n"
-            f"\"To może całkowicie wywrócić walkę o tytuł! Trener podjął szokującą decyzję i odstawił największą gwiazdę tuż przed hitem kolejki. W klubie wrze, a kibice są podzieleni na dwa obozy. Słuszny ruch czy ogromny błąd? Napisz w komentarzu!\"\n\n"
             f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z jedenastoma polami:\n"
             f'- "title": konkretny nagłówek na stronę www po polsku (max 75 znaków)\n'
             f'- "summary": pełne 1-2 zdania po polsku z głównym faktem (max 150 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
-            f'- "carousel_hook": mocny, emocjonalny hook na 1. ekran wideo (max 42 znaki!)\n'
-            f'- "carousel_facts": lista 3 krótkich, konkretnych punktów na ekrany 2, 3 i 4 (każdy max 85 znaków)\n'
-            f'- "carousel_question": polaryzujące pytanie do kibiców na 5. ekran (max 75 znaków)\n'
-            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (36-46 słów, zero hashtagów i emotikonów)\n'
+            f'- "carousel_hook": mocny, emocjonalny hook (max 42 znaki)\n'
+            f'- "carousel_facts": lista 3 krótkich punktów z faktami (każdy max 85 znaków)\n'
+            f'- "carousel_question": polaryzujące pytanie do kibiców (max 75 znaków)\n'
+            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (34-44 słów, zero hashtagów i emotikonów)\n'
             f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to mocny hook z emoji, potem 2-3 konkretne zdania z kulisami/liczbami pod wyszukiwarkę TikToka, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
             f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
@@ -1659,7 +1606,7 @@ def check_news():
                         if new_sent_count > 0:
                             time.sleep(4)
 
-                        source_context, article_og_img = fetch_source_facts_and_og_image(link, rss_summary)
+                        source_context, article_images = fetch_source_facts_and_images(link, rss_summary)
                         (
                             pl_title, pl_summary, pl_html_body, tiktok_caption, x_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
@@ -1683,23 +1630,20 @@ def check_news():
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
 
-                        video_img_url = article_og_img or legal_img_url
-                        video_img_credit = source if article_og_img else legal_img_credit
+                        photo_pool = collect_video_photo_pool(
+                            article_images, legal_img_url, people_list, topic_name, orig_title=orig_title, pl_title=pl_title
+                        )
 
-                        slide_paths = []
+                        broll_paths = []
                         video_path = None
                         try:
-                            slide_paths = generate_vertical_slides(
-                                video_img_url, video_img_credit, source, badge_text, cat_code,
-                                carousel_hook, carousel_facts, carousel_question,
-                                backup_url=legal_img_url, backup_credit=legal_img_credit
-                            )
-                            video_path = generate_voiced_video(slide_paths, voiceover_script, cat_code=cat_code)
+                            broll_paths = generate_dopamine_broll_frames(photo_pool, badge_text, cat_code)
+                            video_path = generate_voiced_video(broll_paths, voiceover_script, cat_code=cat_code)
                         except Exception as ge:
                             print(f"Błąd generowania wideo z lektorem: {ge}")
 
                         portal_direct_link = f"{SITE_URL}/?news={create_article_slug(pl_title)}"
-                        cover_path = slide_paths[0] if slide_paths else None
+                        cover_path = broll_paths[0] if broll_paths else None
                         send_to_discord_with_video(
                             pl_title, pl_summary, portal_direct_link, source,
                             video_path=video_path, cover_slide_path=cover_path,
