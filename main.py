@@ -96,6 +96,12 @@ OFFICIAL_CLUB_X_HANDLES = {
     "pogoń": "PogonSzczecin",
     "pogon": "PogonSzczecin",
     "widzew": "RTS_Widzew_Lodz",
+    "widzewie": "RTS_Widzew_Lodz",
+    "cracovia": "MKSCracoviaSSA",
+    "cracovią": "MKSCracoviaSSA",
+    "cracovii": "MKSCracoviaSSA",
+    "vukovic": "MKSCracoviaSSA",
+    "vuković": "MKSCracoviaSSA",
     "lechia": "LechiaGdanskSA",
     "lechii": "LechiaGdanskSA",
     "lechią": "LechiaGdanskSA",
@@ -114,17 +120,6 @@ NITTER_RSS_MIRRORS = [
     "https://nitter.privacydev.net",
     "https://xcancel.com",
 ]
-
-EXCLUDED_IMAGE_DOMAINS = (
-    "pinimg.com", "pinterest.", "tiktok.com", "instagram.com", "facebook.com",
-    "weszlo.com", "meczyki.pl", "goal.pl", "transfery.info", "sport.pl", "wp.pl",
-    "onet.pl", "interia.pl", "kanalsportowy.pl", "bbc.co.uk", "skysports.com",
-    "football-italia.net", "football-espana.net", "bulinews.com", "goal.com",
-    "espn.com", "dailymail.co.uk", "thesun.co.uk", "mirror.co.uk", "marca.com",
-    "as.com", "mundodeportivo.com", "sport.es", "gazzetta.it", "corrieredellosport.it",
-    "bild.de", "kicker.de", "lequipe.fr", "gettyimages", "alamy", "shutterstock", "istockphoto",
-    "fandom.com", "vector", "pngtree", "freepik", "clipart", "youtube.com", "ytimg.com"
-)
 
 POLISH_PLAYERS_ABROAD = [
     "lewandowsk", "szczęsn", "szczesn", "zielińsk", "zielinsk", "zalewsk",
@@ -495,7 +490,29 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= PRECYZYJNY RADAR ZDJĘĆ PIŁKARSKICH (WIKIMEDIA + OFICJALNE X + BING NEWS) =================
+# ================= 100% BEZPIECZNE ZDJĘCIA Z 3 CZYSTYCH ŹRÓDEŁ (ZERO BINGA, ZERO REKLAM) =================
+def _extract_rss_item_images(rss_item):
+    """Wyciąga zdjęcia przypisane bezpośrednio do danego wpisu w kanale RSS."""
+    urls = []
+    if rss_item is None:
+        return urls
+    for elem in rss_item.iter():
+        tag_low = elem.tag.lower()
+        if tag_low.endswith("content") or tag_low.endswith("thumbnail") or tag_low.endswith("enclosure"):
+            u = elem.attrib.get("url", "").strip()
+            mtype = elem.attrib.get("type", "").lower()
+            if u and (not mtype or mtype.startswith("image/")):
+                clean_u = sanitize_url(html.unescape(u))
+                if clean_u.startswith("http") and clean_u not in urls:
+                    urls.append(clean_u)
+        elif tag_low.endswith("description") or tag_low.endswith("encoded"):
+            if elem.text:
+                for m in re.findall(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', elem.text, flags=re.IGNORECASE):
+                    clean_u = sanitize_url(html.unescape(m))
+                    if clean_u not in urls:
+                        urls.append(clean_u)
+    return urls
+
 def _match_official_club_x_handle(combined_text):
     lower = (combined_text or "").lower()
     for key, x_handle in OFFICIAL_CLUB_X_HANDLES.items():
@@ -547,10 +564,6 @@ def _fetch_fresh_photos_from_official_x(x_handle, max_photos=5):
     return found
 
 def _fetch_wikimedia_football_photos(person_or_club, max_photos=4):
-    """
-    Darmowe API Wikimedia Commons: zawsze zwraca prawdziwe, zweryfikowane zdjęcia konkretnego piłkarza/trenera/stadionu
-    (zero memów, zero Pinteresta, zero logotypów sponsorów!).
-    """
     if not person_or_club or len(person_or_club.strip()) < 3:
         return []
     found = []
@@ -585,64 +598,36 @@ def _fetch_wikimedia_football_photos(person_or_club, max_photos=4):
         print(f"Błąd Wikimedia ({person_or_club}): {e}")
     return found
 
-def _search_bing_news_football_images(query, max_photos=5):
+def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic_name, article_images=None, source_name=""):
     """
-    Wyszukiwarka obrazów newsowych z wymuszeniem słowa 'soccer' / 'football' i wykluczeniem Pinteresta.
+    Pobiera zdjęcia WYŁĄCZNIE z 3 zaufanych, bezreklamowych źródeł:
+    1) Zdjęcie główne z artykułu źródłowego (og:image / RSS — np. zdjęcie Vukovicia z Weszło!)
+    2) Oficjalny profil klubu/ligi na X / Twitterze
+    3) Zweryfikowane zdjęcia z Wikimedia Commons
+    Zero wyszukiwarki Bing Images (zero reklam pluskiew i losowych grafik).
     """
-    if not query or len(query.strip()) < 3:
-        return []
-    found = []
-    bad_tokens = (
-        "logo", "icon", "badge", "crest", "avatar", "emoji", "flag", "kit", "jersey",
-        "sponsor", "bet", "casino", "win", "banner", "poster", "graphic", "1x1", "pixel",
-        "pinterest", "pinimg", "meme", ".png", ".svg", ".gif"
-    )
-    q_encoded = urllib.parse.urlencode({
-        "q": f'"{query.strip()}" soccer football match -pinterest',
-        "qft": "+filterui:imagesize-large+filterui:photo-photo",
-        "freshness": "Month"
-    })
-    url = f"https://www.bing.com/images/search?{q_encoded}"
-    try:
-        req = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept-Language": "en-US,en;q=0.9"
-        })
-        with urllib.request.urlopen(req, timeout=10) as res:
-            html_txt = res.read().decode("utf-8", errors="ignore")
-            matches = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', html_txt)
-            if not matches:
-                matches = re.findall(r'"murl":"(https?://[^"]+?)"', html_txt)
-
-            for raw_u in matches:
-                cand = sanitize_url(html.unescape(raw_u).replace("\\/", "/"))
-                low = cand.lower()
-                if any(dom in low for dom in EXCLUDED_IMAGE_DOMAINS):
-                    continue
-                if any(b in low for b in bad_tokens):
-                    continue
-                if cand not in found:
-                    found.append(cand)
-                if len(found) >= max_photos:
-                    break
-    except Exception as e:
-        print(f"Błąd wyszukiwania obrazów ({query}): {e}")
-    return found
-
-def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic_name):
-    combined = f"{orig_title} {pl_title} {' '.join(people_list or [])} {topic_name}"
-    x_handle = _match_official_club_x_handle(combined)
     pool = []
 
-    # 1. Oficjalny profil klubu/ligi na X (zdjęcia z ostatnich godzin)
+    # 1. Bezpośrednie zdjęcie z artykułu (og:image / RSS)
+    for u in (article_images or []):
+        clean_u = sanitize_url(u)
+        low = clean_u.lower()
+        if clean_u.startswith("http") and not any(bad in low for bad in ("logo", "avatar", "icon", "1x1", "pixel", ".svg", ".gif")):
+            if not any(existing[0] == clean_u for existing in pool):
+                pool.append((clean_u, f"Redakcja {source_name}" if source_name else "Materiał prasowy"))
+
+    # 2. Oficjalny profil klubu/ligi na X (zdjęcia z ostatnich godzin)
+    combined = f"{orig_title} {pl_title} {' '.join(people_list or [])} {topic_name}"
+    x_handle = _match_official_club_x_handle(combined)
     if x_handle:
         x_photos = _fetch_fresh_photos_from_official_x(x_handle, max_photos=5)
         for u in x_photos:
-            pool.append((u, f"X / @{x_handle}"))
+            if not any(existing[0] == u for existing in pool):
+                pool.append((u, f"X / @{x_handle}"))
         if x_photos:
             print(f"[FOTO-OFICJALNE-X] Pobrano {len(x_photos)} aktualnych zdjęć z @{x_handle}")
 
-    # Budujemy listę pełnych nazwisk / klubów (odrzucamy pojedyncze słowa typu "Fabregas" na rzecz pełnego "Cesc Fabregas")
+    # 3. Zweryfikowane zdjęcia z Wikimedia Commons (prawdziwi piłkarze, trenerzy, stadiony)
     search_subjects = []
     for p in (people_list or []):
         clean_p = (p or "").strip()
@@ -654,9 +639,8 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
         if len(ent.split()) >= 2 and ent not in search_subjects:
             search_subjects.append(ent)
 
-    # 2. Darmowe, zweryfikowane zdjęcia z Wikimedia Commons (prawdziwi piłkarze i trenerzy)
     for subj in search_subjects[:2]:
-        if len(pool) >= 5:
+        if len(pool) >= 6:
             break
         wiki_imgs = _fetch_wikimedia_football_photos(subj, max_photos=3)
         for u in wiki_imgs:
@@ -664,18 +648,6 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
                 pool.append((u, f"{subj} (Wikimedia Commons)"))
         if wiki_imgs:
             print(f"[FOTO-WIKIMEDIA] Znaleziono {len(wiki_imgs)} zweryfikowanych zdjęć dla: {subj}")
-
-    # 3. Świeże zdjęcia z wyszukiwarki obrazów (bez Pinteresta)
-    for subj in search_subjects[:2]:
-        if len(pool) >= 6:
-            break
-        web_imgs = _search_bing_news_football_images(subj, max_photos=4)
-        for u in web_imgs:
-            if not any(existing[0] == u for existing in pool):
-                domain = re.sub(r'^https?://(www\.)?', '', u).split('/')[0]
-                pool.append((u, f"{subj} ({domain})"))
-        if web_imgs:
-            print(f"[FOTO-TEMAT] Znaleziono {len(web_imgs)} zdjęć dla: {subj}")
 
     return pool[:8]
 
@@ -893,10 +865,6 @@ def _format_ass_timestamp(seconds):
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
 def _build_tiktok_ass_captions(script_text, ticker_title, audio_duration, total_duration, ass_path="napisy.ass"):
-    """
-    Generuje zarówno napisy słowo-po-słowie na środku, jak i przewijany czerwony pasek TV Ticker na dole
-    (w 100% odporne na polskie znaki i znaki specjalne w FFmpeg!).
-    """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -934,7 +902,6 @@ def _build_tiktok_ass_captions(script_text, ticker_title, audio_duration, total_
     curr_t = 0.02
     events = []
 
-    # Przewijany pasek TV Ticker na dole przez cały czas trwania filmu (ASS \move działa bezbłędnie!)
     clean_ticker = re.sub(r'[\r\n\t{}]+', ' ', (ticker_title or "PILNE WIADOMOŚCI PIŁKARSKIE • PITCHZONE.PL").upper()).strip()
     ticker_line = f"PILNE: {clean_ticker}   •   WIĘCEJ NA PITCHZONE.PL   •   {clean_ticker}"
     events.append(
@@ -1178,7 +1145,9 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
     print(f"[VIDEO-TV-DYNAMIC] Wygenerowano dynamiczny montaż ({total_dur:.1f}s): {output_video}")
     return output_video
 
-def fetch_source_text_only(url, fallback_summary):
+def fetch_source_text_and_images(url, fallback_summary):
+    """Pobiera czysty tekst artykułu ORAZ główne zdjęcie artykułu (og:image / twitter:image)."""
+    found_images = []
     try:
         clean_u = sanitize_url(url)
         req = urllib.request.Request(clean_u, headers={
@@ -1187,8 +1156,20 @@ def fetch_source_text_only(url, fallback_summary):
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
 
-        page_html = re.sub(r'<(script|style|nav|header|footer|button|aside|figcaption)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
-        raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
+        # Wyciągamy główne zdjęcie z meta tagów artykułu
+        meta_patterns = [
+            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
+            r'<meta[^>]+content=["\'](https?://[^"\']+)["\'][^>]+property=["\']og:image["\']',
+            r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
+        ]
+        for pat in meta_patterns:
+            for m in re.findall(pat, page_html, flags=re.IGNORECASE):
+                cu = sanitize_url(html.unescape(m))
+                if cu not in found_images:
+                    found_images.append(cu)
+
+        cleaned_html = re.sub(r'<(script|style|nav|header|footer|button|aside|figcaption)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
+        raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', cleaned_html, flags=re.DOTALL | re.IGNORECASE)
 
         bad_ui_phrases = (
             "football f1", "cookie", "shareclose", "copy link",
@@ -1206,10 +1187,10 @@ def fetch_source_text_only(url, fallback_summary):
                 break
 
         if paragraphs:
-            return "\n".join(paragraphs)
+            return "\n".join(paragraphs), found_images
     except Exception as e:
         print(f"Nie udało się odczytać źródła {url}: {e}")
-    return clean_html(fallback_summary)
+    return clean_html(fallback_summary), found_images
 
 def get_available_flash_models():
     if not GEMINI_API_KEY:
@@ -1241,6 +1222,8 @@ def generate_smart_hashtags(pl_title, badge_text):
         r'\blegi[aęi]': "#Legia",
         r'\blech(?:a|em|owi|u)?\s+pozna': "#LechPoznań",
         r'\blechi[aęi]': "#LechiaGdańsk",
+        r'\bwidzew': "#WidzewŁódź",
+        r'\bcracovi': "#Cracovia",
         r'\brak[oó]w': "#Raków",
         r'\bjagielloni': "#Jagiellonia",
         r'\blewandowsk': "#Lewandowski",
@@ -1548,6 +1531,7 @@ def check_news():
                     orig_title = clean_html(title_elem.text)
                     link = sanitize_url(link_elem.text)
                     rss_summary = clean_html(desc_elem.text) if desc_elem is not None else ""
+                    rss_images = _extract_rss_item_images(item)
 
                     if link not in sent_links:
                         if not is_football_article(orig_title, rss_summary):
@@ -1562,7 +1546,9 @@ def check_news():
                         if new_sent_count > 0:
                             time.sleep(4)
 
-                        source_context = fetch_source_text_only(link, rss_summary)
+                        source_context, page_images = fetch_source_text_and_images(link, rss_summary)
+                        all_article_images = list(dict.fromkeys(rss_images + page_images))
+
                         (
                             pl_title, pl_summary, pl_html_body, tiktok_caption, x_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
@@ -1584,7 +1570,8 @@ def check_news():
                         )
 
                         photo_pool_with_credits = collect_topic_specific_fresh_photos(
-                            orig_title, pl_title, people_list, topic_name
+                            orig_title, pl_title, people_list, topic_name,
+                            article_images=all_article_images, source_name=source
                         )
 
                         broll_paths, valid_photo_pool = generate_dopamine_broll_frames(
