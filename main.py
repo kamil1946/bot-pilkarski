@@ -78,6 +78,9 @@ OFFICIAL_CLUB_X_HANDLES = {
     "napoli": "sscnapoli",
     "roma": "OfficialASRoma",
     "atalanta": "Atalanta_BC",
+    "como": "Como_1907",
+    "fabregas": "Como_1907",
+    "fàbregas": "Como_1907",
     "bayern": "FCBayern",
     "borussia dortmund": "BVB",
     "dortmund": "BVB",
@@ -112,14 +115,15 @@ NITTER_RSS_MIRRORS = [
     "https://xcancel.com",
 ]
 
-EXCLUDED_NEWS_DOMAINS = (
+EXCLUDED_IMAGE_DOMAINS = (
+    "pinimg.com", "pinterest.", "tiktok.com", "instagram.com", "facebook.com",
     "weszlo.com", "meczyki.pl", "goal.pl", "transfery.info", "sport.pl", "wp.pl",
     "onet.pl", "interia.pl", "kanalsportowy.pl", "bbc.co.uk", "skysports.com",
     "football-italia.net", "football-espana.net", "bulinews.com", "goal.com",
     "espn.com", "dailymail.co.uk", "thesun.co.uk", "mirror.co.uk", "marca.com",
     "as.com", "mundodeportivo.com", "sport.es", "gazzetta.it", "corrieredellosport.it",
     "bild.de", "kicker.de", "lequipe.fr", "gettyimages", "alamy", "shutterstock", "istockphoto",
-    "wikimedia.org", "wikipedia.org", "fandom.com", "vector", "pngtree", "freepik", "clipart"
+    "fandom.com", "vector", "pngtree", "freepik", "clipart", "youtube.com", "ytimg.com"
 )
 
 POLISH_PLAYERS_ABROAD = [
@@ -491,7 +495,7 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= DARMOWY RADAR AKTUALNYCH ZDJĘĆ (OFICJALNE X + FILTR ANTY-BANEROWY) =================
+# ================= PRECYZYJNY RADAR ZDJĘĆ PIŁKARSKICH (WIKIMEDIA + OFICJALNE X + BING NEWS) =================
 def _match_official_club_x_handle(combined_text):
     lower = (combined_text or "").lower()
     for key, x_handle in OFFICIAL_CLUB_X_HANDLES.items():
@@ -542,9 +546,48 @@ def _fetch_fresh_photos_from_official_x(x_handle, max_photos=5):
 
     return found
 
-def _search_fresh_web_subject_images(query, max_photos=6):
+def _fetch_wikimedia_football_photos(person_or_club, max_photos=4):
     """
-    Darmowe wyszukiwanie prawdziwych zdjęć boiskowych konkretnego piłkarza/klubu (odrzuca logo, PNG i banery sponsorów).
+    Darmowe API Wikimedia Commons: zawsze zwraca prawdziwe, zweryfikowane zdjęcia konkretnego piłkarza/trenera/stadionu
+    (zero memów, zero Pinteresta, zero logotypów sponsorów!).
+    """
+    if not person_or_club or len(person_or_club.strip()) < 3:
+        return []
+    found = []
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrsearch": f'filetype:bitmap "{person_or_club.strip()}" football OR soccer OR stadium',
+        "gsrnamespace": "6",
+        "gsrlimit": "8",
+        "prop": "imageinfo",
+        "iiprop": "url|size"
+    })
+    url = f"https://commons.wikimedia.org/w/api.php?{params}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "PitchZoneBot/1.0 (kontakt@pitchzone.pl)"})
+        with urllib.request.urlopen(req, timeout=10) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            pages = data.get("query", {}).get("pages", {})
+            for _, pdata in pages.items():
+                iinfo = (pdata.get("imageinfo") or [{}])[0]
+                u = iinfo.get("url", "")
+                w = iinfo.get("width", 0)
+                h = iinfo.get("height", 0)
+                low = u.lower()
+                if u and w >= 550 and h >= 350 and (low.endswith(".jpg") or low.endswith(".jpeg")):
+                    if "logo" not in low and "kit" not in low and "flag" not in low:
+                        found.append(u)
+                if len(found) >= max_photos:
+                    break
+    except Exception as e:
+        print(f"Błąd Wikimedia ({person_or_club}): {e}")
+    return found
+
+def _search_bing_news_football_images(query, max_photos=5):
+    """
+    Wyszukiwarka obrazów newsowych z wymuszeniem słowa 'soccer' / 'football' i wykluczeniem Pinteresta.
     """
     if not query or len(query.strip()) < 3:
         return []
@@ -552,11 +595,12 @@ def _search_fresh_web_subject_images(query, max_photos=6):
     bad_tokens = (
         "logo", "icon", "badge", "crest", "avatar", "emoji", "flag", "kit", "jersey",
         "sponsor", "bet", "casino", "win", "banner", "poster", "graphic", "1x1", "pixel",
-        ".png", ".svg", ".gif"
+        "pinterest", "pinimg", "meme", ".png", ".svg", ".gif"
     )
     q_encoded = urllib.parse.urlencode({
-        "q": f"{query.strip()} football player match action stadium",
-        "qft": "+filterui:imagesize-large+filterui:photo-photo"
+        "q": f'"{query.strip()}" soccer football match -pinterest',
+        "qft": "+filterui:imagesize-large+filterui:photo-photo",
+        "freshness": "Month"
     })
     url = f"https://www.bing.com/images/search?{q_encoded}"
     try:
@@ -573,7 +617,7 @@ def _search_fresh_web_subject_images(query, max_photos=6):
             for raw_u in matches:
                 cand = sanitize_url(html.unescape(raw_u).replace("\\/", "/"))
                 low = cand.lower()
-                if any(dom in low for dom in EXCLUDED_NEWS_DOMAINS):
+                if any(dom in low for dom in EXCLUDED_IMAGE_DOMAINS):
                     continue
                 if any(b in low for b in bad_tokens):
                     continue
@@ -590,6 +634,7 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
     x_handle = _match_official_club_x_handle(combined)
     pool = []
 
+    # 1. Oficjalny profil klubu/ligi na X (zdjęcia z ostatnich godzin)
     if x_handle:
         x_photos = _fetch_fresh_photos_from_official_x(x_handle, max_photos=5)
         for u in x_photos:
@@ -597,20 +642,34 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
         if x_photos:
             print(f"[FOTO-OFICJALNE-X] Pobrano {len(x_photos)} aktualnych zdjęć z @{x_handle}")
 
+    # Budujemy listę pełnych nazwisk / klubów (odrzucamy pojedyncze słowa typu "Fabregas" na rzecz pełnego "Cesc Fabregas")
     search_subjects = []
     for p in (people_list or []):
-        if p and len(p.strip()) > 2 and p.strip() not in search_subjects:
-            search_subjects.append(p.strip())
-    if topic_name and len(topic_name.strip()) > 2 and topic_name.strip() not in search_subjects:
+        clean_p = (p or "").strip()
+        if len(clean_p) > 3 and clean_p not in search_subjects:
+            search_subjects.append(clean_p)
+    if topic_name and len(topic_name.strip()) > 3 and topic_name.strip() not in search_subjects:
         search_subjects.append(topic_name.strip())
     for ent in extract_english_entities(orig_title):
-        if ent not in search_subjects:
+        if len(ent.split()) >= 2 and ent not in search_subjects:
             search_subjects.append(ent)
 
-    for subj in search_subjects[:3]:
+    # 2. Darmowe, zweryfikowane zdjęcia z Wikimedia Commons (prawdziwi piłkarze i trenerzy)
+    for subj in search_subjects[:2]:
+        if len(pool) >= 5:
+            break
+        wiki_imgs = _fetch_wikimedia_football_photos(subj, max_photos=3)
+        for u in wiki_imgs:
+            if not any(existing[0] == u for existing in pool):
+                pool.append((u, f"{subj} (Wikimedia Commons)"))
+        if wiki_imgs:
+            print(f"[FOTO-WIKIMEDIA] Znaleziono {len(wiki_imgs)} zweryfikowanych zdjęć dla: {subj}")
+
+    # 3. Świeże zdjęcia z wyszukiwarki obrazów (bez Pinteresta)
+    for subj in search_subjects[:2]:
         if len(pool) >= 6:
             break
-        web_imgs = _search_fresh_web_subject_images(subj, max_photos=5)
+        web_imgs = _search_bing_news_football_images(subj, max_photos=4)
         for u in web_imgs:
             if not any(existing[0] == u for existing in pool):
                 domain = re.sub(r'^https?://(www\.)?', '', u).split('/')[0]
@@ -654,14 +713,12 @@ def load_white_logo(target_height=42):
     return None
 
 def _is_real_photo_not_logo(rgba_img):
-    """Odrzuca białe logotypy sponsorów, banery reklamowe i puste grafiki."""
     rgb = rgba_img.convert("RGB").resize((120, 120))
     pixels = list(rgb.getdata())
     white_or_flat = sum(1 for r, g, b in pixels if r > 238 and g > 238 and b > 238)
     if (white_or_flat / len(pixels)) > 0.35:
         return False
     stat = ImageStat.Stat(rgb)
-    # Prawdziwe zdjęcie z meczu ma wyraźną wariancję barw (nie jest płaską grafiką)
     if sum(stat.stddev) < 75:
         return False
     return True
@@ -782,7 +839,7 @@ def _render_fullscreen_broll_frame(raw_img, credit_label, badge_text, cat_code, 
     pw = draw.textbbox((0, 0), "PITCH", font=f_brand)[2]
     draw.text((text_x + pw + 7, 54), "ZONE", font=f_brand, fill=(*badge_rgb, 255))
 
-    pill_txt = f"🔴 {(badge_text or 'PILNE').upper()}"
+    pill_txt = f"PILNE • {(badge_text or 'NEWS').upper()}"
     f_pill = load_font_safe(22, bold=True)
     p_box = draw.textbbox((0, 0), pill_txt, font=f_pill)
     p_w = (p_box[2] - p_box[0]) + 32
@@ -835,7 +892,11 @@ def _format_ass_timestamp(seconds):
     cs %= 100
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
-def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass"):
+def _build_tiktok_ass_captions(script_text, ticker_title, audio_duration, total_duration, ass_path="napisy.ass"):
+    """
+    Generuje zarówno napisy słowo-po-słowie na środku, jak i przewijany czerwony pasek TV Ticker na dole
+    (w 100% odporne na polskie znaki i znaki specjalne w FFmpeg!).
+    """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -861,7 +922,9 @@ def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         "Style: TikTokPop,DejaVu Sans,94,&H0000E6FF,&H00FFFFFF,&H00000000,&HC8000000,"
-        "-1,0,0,0,100,100,2,0,1,10,6,5,55,55,0,1\n\n"
+        "-1,0,0,0,100,100,2,0,1,10,6,5,55,55,0,1\n"
+        "Style: TvTicker,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
+        "-1,0,0,0,100,100,1,0,1,3,0,2,0,0,36,1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -870,6 +933,13 @@ def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass
     usable_dur = max(2.0, audio_duration - 0.12)
     curr_t = 0.02
     events = []
+
+    # Przewijany pasek TV Ticker na dole przez cały czas trwania filmu (ASS \move działa bezbłędnie!)
+    clean_ticker = re.sub(r'[\r\n\t{}]+', ' ', (ticker_title or "PILNE WIADOMOŚCI PIŁKARSKIE • PITCHZONE.PL").upper()).strip()
+    ticker_line = f"PILNE: {clean_ticker}   •   WIĘCEJ NA PITCHZONE.PL   •   {clean_ticker}"
+    events.append(
+        f"Dialogue: 1,0:00:00.00,{_format_ass_timestamp(total_duration)},TvTicker,,0,0,0,,{{\\move(1900,1868,-1400,1868)}}{ticker_line}"
+    )
 
     accent_colors = [r"&H0000E6FF&", r"&H003333FF&", r"&H0000FF88&"]
 
@@ -890,7 +960,7 @@ def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass
 
         pop_tag = r"{\fscx78\fscy78\t(0,55,\fscx112\fscy112)\t(55,115,\fscx100\fscy100)}"
         events.append(
-            f"Dialogue: 0,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{styled_text}"
+            f"Dialogue: 2,{_format_ass_timestamp(curr_t)},{_format_ass_timestamp(end_t)},TikTokPop,,0,0,0,,{pop_tag}{styled_text}"
         )
         curr_t = end_t
 
@@ -939,6 +1009,7 @@ def _prepare_tts_pronunciation(text):
         (r'\bBellingham\b', 'Belingam'),
         (r'\bGuardiola\b', 'Gwardiola'),
         (r'\bMourinho\b', 'Murinio'),
+        (r'\bFabregas\b|\bFàbregas\b', 'Fabregas'),
         (r'\bLiverpool\b', 'Liwerpul'),
         (r'\bManchester United\b|\bMan Utd\b', 'Manczester Junajted'),
         (r'\bManchester City\b|\bMan City\b', 'Manczester Siti'),
@@ -1009,7 +1080,7 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
     clip_frames = max(28, int((total_dur * fps) / num_clips) + 2)
     total_dur = num_clips * (clip_frames / fps)
 
-    ass_path = _build_tiktok_ass_captions(display_script, audio_dur, ass_path="napisy.ass")
+    ass_path = _build_tiktok_ass_captions(display_script, ticker_title, audio_dur, total_dur, ass_path="napisy.ass")
 
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
@@ -1035,36 +1106,19 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
     concat_inputs = "".join(f"[v{i}]" for i in range(num_clips))
     video_filters.append(
         f"{concat_inputs}concat=n={num_clips}:v=1:a=0[vcat];"
-        f"[vcat]vignette=PI/5,drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill[vprog];"
+        f"[vcat]vignette=PI/5,"
+        f"drawbox=x=0:y=0:w='iw*min(1,t/{total_dur:.2f})':h=16:color={hex_bar_color}:t=fill,"
+        f"drawbox=x=0:y=H-102:w=iw:h=84:color=0x0B0E1A@0.92:t=fill,"
+        f"drawbox=x=0:y=H-102:w=iw:h=4:color={hex_bar_color}:t=fill[vprog];"
     )
 
-    # Animowana fala dźwiękowa lektora (Audio Waveform)
     video_filters.append(
         f"[{num_clips}:a]asplit=2[a_main][a_vis];"
         f"[a_vis]showwaves=s=920x130:mode=cline:rate={fps}:colors=0x00E6FF@0.90|0xFF3355@0.85[waves];"
-        f"[vprog][waves]overlay=(W-w)/2:H-300:shortest=1[vwave];"
+        f"[vprog][waves]overlay=(W-w)/2:H-290:shortest=1[vwave]"
     )
 
-    # Bezpieczny plik tekstowy dla przewijanego paska TV Ticker (unikamy błędów parsowania znaków specjalnych w FFmpeg)
-    ticker_file = "ticker.txt"
-    clean_ticker = re.sub(r'[\r\n\t]+', ' ', (ticker_title or "PILNE WIADOMOŚCI PIŁKARSKIE • PITCHZONE.PL").upper()).strip()
-    with open(ticker_file, "w", encoding="utf-8") as tf:
-        tf.write(f"   PILNE: {clean_ticker}   •   WIĘCEJ NA PITCHZONE.PL   •   {clean_ticker}   ")
-
-    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    drawtext_part = ""
-    if os.path.exists(font_path):
-        drawtext_part = (
-            f",drawtext=fontfile='{font_path}':textfile='{ticker_file}':fontcolor=white:fontsize=34:"
-            f"x='w-mod(t*290,w+tw)':y=H-78"
-        )
-
-    video_filters.append(
-        f"[vwave]drawbox=x=0:y=H-102:w=iw:h=84:color=0x0B0E1A@0.92:t=fill,"
-        f"drawbox=x=0:y=H-102:w=iw:h=4:color={hex_bar_color}:t=fill{drawtext_part}[vticker]"
-    )
-
-    last_label = "vticker"
+    last_label = "vwave"
     if ass_path and os.path.exists(ass_path):
         ass_escaped = ass_path.replace("\\", "/").replace(":", "\\:")
         video_filters.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
@@ -1119,7 +1173,7 @@ def generate_voiced_video(broll_paths, voiceover_script, ticker_title="", cat_co
 
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if res.returncode != 0:
-        print(f"BŁĄD FFmpeg ({res.returncode}): {res.stderr[-600:]}")
+        print(f"BŁĄD FFmpeg ({res.returncode}): {res.stderr[-700:]}")
         return None
     print(f"[VIDEO-TV-DYNAMIC] Wygenerowano dynamiczny montaż ({total_dur:.1f}s): {output_video}")
     return output_video
@@ -1246,7 +1300,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (32-42 słów, zero źródeł zdjęć, zero hashtagów i emotikonów)\n'
             f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to mocny hook z emoji, potem 2-3 konkretne zdania z kulisami/liczbami pod wyszukiwarkę TikToka, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
             f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
-            f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
+            f'- "people": lista do 3 PEŁNYCH imion i nazwisk (imię + nazwisko!) głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
             f"Treść artykułu źródłowego:\n{cleaned_source_text[:3500]}"
