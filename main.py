@@ -207,7 +207,7 @@ def strip_article_noise(text):
     s = re.sub(r'\b\d{1,2}\s+(?:stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia)\s+\d{4},?\s*\d{1,2}:\d{2}\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'[•·|]\s*\d+\s*min(?:\s+czytania)?', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b\d+\s*min\s+czytania\b', '', s, flags=re.IGNORECASE)
-    s = re.sub(r'\b(?:fot\.|zdjęcie:|źródło:|czytaj też:|zobacz także:).*$', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'(?:Image\s*(?:source|caption|credit)|Photo\s*(?:credit|by)|Getty\s*Images|Press\s*Association|PA\s*Media|EPA|Reuters|AFP|AP\s*Photo|Źródło\s*zdjęcia|Podpis\s*pod\s*zdjęciem|Fot\.|Zdjęcie:|Źródło:|Czytaj\s*też:|Zobacz\s*także:)\s*:?[^.!?\n]*[.!?]?', ' ', s, flags=re.IGNORECASE)
     s = re.sub(r'(?:^|\n)\s*\d+\s*(?:\n|$)', ' ', s)
     s = re.sub(r'\s+', ' ', s).strip()
     return s
@@ -726,7 +726,6 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
     return fallback_url, "Unsplash (CC0)"
 
 def collect_video_photo_pool(article_images, legal_img_url, people_list, club_or_topic, orig_title="", pl_title=""):
-    """Zbiera pakiet 4–6 RÓŻNYCH zdjęć (z artykułu + piłkarze + stadion), żeby wideo było maksymalnie dynamiczne."""
     pool = []
     for u in (article_images or []):
         if u and u not in pool:
@@ -823,10 +822,6 @@ def _enhance_sports_photo(img):
     return rgb.convert("RGBA")
 
 def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920, crop_mode="center"):
-    """
-    Tworzy pełnoekranowy, kinowy kadr 9:16 BEZ ŻADNYCH PUDEŁEK Z TEKSTEM.
-    crop_mode pozwala zrobić z jednego zdjęcia ujęcie szerokie oraz mocne zbliżenie na akcję.
-    """
     bg = _enhance_sports_photo(raw_img)
     if crop_mode == "closeup":
         cw = int(bg.width * 0.72)
@@ -838,7 +833,6 @@ def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920
     bg_ratio = bg.width / max(1, bg.height)
 
     if bg_ratio > 1.25:
-        # Rozmyte tło 9:16 + ostry, powiększony kadr w centrum (wyższy niż wcześniej, żeby wypełniał 65% ekranu)
         fill_h = H
         fill_w = int(fill_h * bg_ratio)
         blurred = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
@@ -878,7 +872,6 @@ def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920
         top = 0
         canvas = resized.crop((left, top, left + W, min(nh, top + H)))
 
-    # Lekki gradient tylko na górze (pod logo) i dole (pod napisy) — środek pozostaje 100% czysty!
     grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dg = ImageDraw.Draw(grad)
     for y in range(210):
@@ -891,7 +884,6 @@ def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920
     draw = ImageDraw.Draw(canvas)
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
 
-    # Minimalistyczny branding + mała pigułka ligi u góry
     text_x = 54
     logo = load_white_logo(target_height=40)
     if logo:
@@ -913,9 +905,6 @@ def _render_fullscreen_broll_frame(raw_img, badge_text, cat_code, W=1080, H=1920
     return canvas
 
 def generate_dopamine_broll_frames(photo_urls, badge_text, cat_code):
-    """
-    Generuje 8 dynamicznych ujęć B-Roll (różne zdjęcia + zbliżenia) oraz 1 okładkę na Discorda.
-    """
     loaded_photos = []
     for u in photo_urls:
         try:
@@ -929,7 +918,6 @@ def generate_dopamine_broll_frames(photo_urls, badge_text, cat_code):
         loaded_photos.append(Image.new("RGBA", (1080, 1920), (14, 16, 28, 255)))
 
     broll_paths = []
-    # Tworzymy sekwencję 8 ujęć naprzemiennie z różnych zdjęć i różnych kadrów (szeroki / close-up)
     for i in range(8):
         src_img = loaded_photos[i % len(loaded_photos)]
         mode = "closeup" if (i % 2 == 1) else "center"
@@ -950,11 +938,7 @@ def _format_ass_timestamp(seconds):
     cs %= 100
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
-def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass"):
-    """
-    Dopaminowe napisy po 1–2 słowa na środku ekranu (Alignment=5) z efektem powiększenia (pop-in)
-    i zmianą kolorów (biały / neonowy żółty / czerwony akcent).
-    """
+def _build_tiktok_ass_captions(script_text, audio_duration, ass_path="napisy.ass"):
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -986,18 +970,18 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
     )
 
     total_chars = sum(len(" ".join(c)) for c in chunks) or 1
-    usable_dur = max(2.0, total_duration - 0.15)
+    usable_dur = max(2.0, audio_duration - 0.12)
     curr_t = 0.02
     events = []
 
-    accent_colors = [r"&H0000E6FF&", r"&H003333FF&", r"&H0000FF88&"]  # Żółty, Czerwony, Neonowy zielony
+    accent_colors = [r"&H0000E6FF&", r"&H003333FF&", r"&H0000FF88&"]
 
     for idx, word_list in enumerate(chunks, start=1):
         raw_str = " ".join(word_list).upper()
-        seg_dur = max(0.30, usable_dur * (len(raw_str) / total_chars))
-        end_t = min(total_duration, curr_t + seg_dur)
+        seg_dur = max(0.28, usable_dur * (len(raw_str) / total_chars))
+        end_t = min(audio_duration, curr_t + seg_dur)
         if idx == len(chunks):
-            end_t = max(end_t, total_duration - 0.02)
+            end_t = audio_duration
 
         upper_words = [w.upper() for w in word_list]
         hl_color = accent_colors[idx % len(accent_colors)]
@@ -1018,9 +1002,33 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
 
     return ass_path
 
-def _prepare_tts_pronunciation(text):
-    s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', text or "")
+def _sanitize_voiceover_script(text):
+    """Gwarantuje, że lektor mówi wyłącznie czyste zdania sportowe bez źródeł zdjęć i z pełnym zakończeniem."""
+    s = strip_article_noise(text or "")
+    s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', s)
     s = re.sub(r'https?://\S+', '', s)
+    # Usuwamy ewentualne dopiski po tłumaczeniu o źródle/podpisie zdjęcia
+    s = re.sub(r'(?:Źródło\s*zdjęcia|Podpis\s*pod\s*zdjęciem|Autor\s*zdjęcia|Fotografia|Zdjęcie)\s*:?[^.!?]*[.!?]?', ' ', s, flags=re.IGNORECASE)
+    s = re.sub(r'\s+', ' ', s).strip()
+
+    # Dzielimy na pełne zdania i odrzucamy ewentualny urwany fragment bez znaku interpunkcyjnego na końcu
+    raw_sentences = re.split(r'(?<=[.!?])\s+', s)
+    clean_sentences = []
+    for sent in raw_sentences:
+        sent = sent.strip()
+        if len(sent) < 4:
+            continue
+        if sent[-1] not in ".!?":
+            continue
+        clean_sentences.append(sent)
+
+    result = " ".join(clean_sentences).strip()
+    if len(result) < 25:
+        result = "W piłkarskim świecie znów zawrzało! Zobacz szczegóły tej sytuacji i napisz w komentarzu, kto ma tu rację!"
+    return result
+
+def _prepare_tts_pronunciation(text):
+    s = _sanitize_voiceover_script(text)
     replacements = [
         (r'\bPremier League\b', 'Premjer Lig'),
         (r'\bChampions League\b', 'Lidze Mistrzów'),
@@ -1086,22 +1094,10 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     await communicate.save(audio_path)
 
 def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    """
-    Dopaminowy montaż TikTok:
-    - 8 szybkich cięć co ~1.3s z różnych ujęć B-Roll,
-    - błysk (flash) + szybki zoom-punch przy każdym cięciu,
-    - wielkie napisy słowo-po-słowie na środku ekranu,
-    - 808 Bass Hit na każdym cięciu + pulsujący bit 128 BPM w tle (syntezowany w FFmpeg!).
-    """
     if not broll_paths or len(broll_paths) < 8:
         return None
 
-    display_script = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', voiceover_script or "")
-    display_script = re.sub(r'https?://\S+', '', display_script)
-    display_script = re.sub(r'\s+', ' ', display_script).strip()
-    if len(display_script) < 25:
-        display_script = "W piłkarskim świecie znów zawrzało! Zobacz szczegóły tej sytuacji i napisz w komentarzu, kto ma tu rację!"
-
+    display_script = _sanitize_voiceover_script(voiceover_script)
     spoken_script = _prepare_tts_pronunciation(display_script)
 
     if not _synthesize_elevenlabs_tts(spoken_script, audio_path=audio_path):
@@ -1113,19 +1109,18 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr or "")
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
 
-    total_dur = max(9.0, audio_dur + 0.30)
+    # Dodajemy 0.65s zapasu na końcu, żeby ostatnie słowo lektora NIGDY nie zostało ucięte
+    total_dur = max(9.5, audio_dur + 0.65)
     num_clips = 8
-    clip_dur = total_dur / num_clips
     fps = 30
-    clip_frames = max(24, int(round(clip_dur * fps)))
+    clip_frames = max(28, int((total_dur * fps) / num_clips) + 2)
     total_dur = num_clips * (clip_frames / fps)
 
-    ass_path = _build_tiktok_ass_captions(display_script, total_dur, ass_path="napisy.ass")
+    ass_path = _build_tiktok_ass_captions(display_script, audio_dur, ass_path="napisy.ass")
 
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
 
-    # 8 różnych agresywnych ruchów kamery (zoom-in punch, zoom-out, pan prawo/lewo + mikro-shake)
     motion_presets = [
         f"z='min(1.02+0.0045*on,1.24)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
         f"z='max(1.22-0.0040*on,1.03)':x='iw/2-(iw/zoom/2)+on*1.8':y='ih/2-(ih/zoom/2)'",
@@ -1156,7 +1151,6 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
         video_filters.append(f";[{last_label}]ass='{ass_escaped}'[vout]")
         last_label = "vout"
 
-    # Syntezowane dźwięki przejść (808 sub-bass hit przy każdym z 7 cięć)
     cut_delays = [int((i * clip_frames / fps) * 1000) for i in range(1, num_clips)]
     splits = "".join(f"[h{i}]" for i in range(len(cut_delays)))
     delays = "".join(f"[h{i}]adelay={ms}|{ms}[d{i}];" for i, ms in enumerate(cut_delays))
@@ -1173,15 +1167,14 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
     has_bg_music = os.path.exists(BG_MUSIC_PATH)
     if has_bg_music:
         video_filters.append(
-            f";[{num_clips}:a]loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f";[{num_clips}:a]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
             f"[{num_clips + 1}:a]volume=0.16[bgm];"
             f"[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
         )
     else:
-        # Syntezowany w FFmpeg dynamiczny, głęboki puls sportowy 128 BPM w tle (bez potrzeby pliku MP3!)
         video_filters.append(
             f";aevalsrc='0.065*sin(2*PI*55*t)*exp(-14*mod(t,0.46875))+0.025*sin(2*PI*110*t)*exp(-22*mod(t+0.234,0.46875))':s=44100:d={total_dur:.2f}[pulse];"
-            f"[{num_clips}:a]loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
+            f"[{num_clips}:a]apad=pad_dur=0.65,loudnorm=I=-14:TP=-1.2:LRA=11[voice];"
             f"[voice][pulse][sfx]amix=inputs=3:duration=first:normalize=0[aout]"
         )
 
@@ -1201,16 +1194,15 @@ def generate_voiced_video(broll_paths, voiceover_script, cat_code="PL", output_v
         "-map", "[aout]",
         "-c:v", "libx264", "-preset", "fast", "-crf", "21", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
-        "-shortest",
+        "-t", f"{total_dur:.2f}",
         output_video
     ])
 
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[VIDEO-DOPAMINA-8CUT] Wygenerowano szybki montaż B-Roll ({total_dur:.1f}s): {output_video}")
+    print(f"[VIDEO-DOPAMINA-8CUT] Wygenerowano czysty montaż B-Roll ({total_dur:.1f}s): {output_video}")
     return output_video
 
 def fetch_source_facts_and_images(url, fallback_summary):
-    """Pobiera treść artykułu ORAZ wszystkie sensowne zdjęcia ze środka strony pod montaż B-Roll."""
     article_images = []
     try:
         clean_u = sanitize_url(url)
@@ -1245,13 +1237,15 @@ def fetch_source_facts_and_images(url, fallback_summary):
             if len(article_images) >= 5:
                 break
 
-        page_html = re.sub(r'<(script|style|nav|header|footer|button|aside)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
+        # Usuwamy podpisy pod zdjęciami (figcaption) oraz skrypty przed wyjęciem akapitów
+        page_html = re.sub(r'<(script|style|nav|header|footer|button|aside|figcaption)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
         raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
 
         bad_ui_phrases = (
             "football f1", "cookie", "shareclose", "copy link",
             "share page", "read more", "sign up", "subscribe", "watch live",
-            "min czytania", "komentarzy", "zaloguj się", "polityka prywatności"
+            "min czytania", "komentarzy", "zaloguj się", "polityka prywatności",
+            "image source", "image caption", "photo credit", "getty images", "press association"
         )
         paragraphs = []
         for p in raw_paragraphs:
@@ -1327,14 +1321,15 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
         prompt = (
             f"Jesteś topowym polskim twórcą viralowych rolek piłkarskich na TikToka (styl kanałów z milionowymi zasięgami — dynamiczny, emocjonalny, bez redakcyjnego drętwego języka).\n"
             f"Na podstawie artykułu ze źródła ({source_name}) przygotuj materiały na portal oraz scenariusz dla lektora.\n\n"
-            f"JAK MA BRZMIEĆ 'voiceover_script' (KLUCZOWE!):\n"
-            f"- Pisz dokładnie tak, jak mówi charyzmatyczny prowadzący na TikToku — krótkimi, mocnymi zdaniami, z naturalnymi pauzami (przecinki, kropki, wykrzykniki).\n"
-            f"- ZAKAZ drętwych zwrotów typu: 'Jak informują media', 'Według doniesień', 'W dniu dzisiejszym', 'Warto zaznaczyć'.\n"
-            f"- Struktura 4 kroków (łącznie 34–44 słów, ok. 11–13 sekund mówienia):\n"
+            f"BEZWZGLĘDNE ZASADY DLA 'voiceover_script':\n"
+            f"- Podawaj WYŁĄCZNIE czyste, najważniejsze fakty sportowe! ZAKAZ wspominania o źródłach zdjęć, podpisach pod zdjęciami, agencjach prasowych (Getty, Reuters, Press Association) czy autorach artykułu.\n"
+            f"- Każde zdanie musi być krótkie, kompletne i zakończone kropką, wykrzyknikiem lub znakiem zapytania.\n"
+            f"- ZAKAZ drętwych zwrotów typu: 'Jak informują media', 'Według doniesień', 'W dniu dzisiejszym'.\n"
+            f"- Struktura 4 kroków (łącznie 32–42 słów, ok. 11–13 sekund mówienia):\n"
             f"  1) HOOK (max 6 słów — uderzenie od 1. sekundy!): np. 'W szatni aż kipi po tym meczu!' lub 'Nikt nie spodziewał się takiego ruchu!'\n"
-            f"  2) KONKRET (2 krótkie zdania z nazwiskami, liczbami i faktem z artykułu).\n"
-            f"  3) STAWKA (1 krótkie zdanie, co to zmienia w tabeli, transferze lub szatni).\n"
-            f"  4) PROWOKACJA (bezpośrednie pytanie do widza na koniec, które wymusza komentarz): np. 'Dobra decyzja czy totalny strzał w kolano? Daj znać w komentarzu!'\n\n"
+            f"  2) KONKRET (2 krótkie zdania z nazwiskami, liczbami i czystym faktem z artykułu).\n"
+            f"  3) STAWKA (1 krótkie zdanie, co to zmienia w tabeli, transferze lub meczu).\n"
+            f"  4) PROWOKACJA (krótkie pytanie do widza na koniec): np. 'Dobra decyzja czy wielki błąd? Napisz w komentarzu!'\n\n"
             f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z jedenastoma polami:\n"
             f'- "title": konkretny nagłówek na stronę www po polsku (max 75 znaków)\n'
             f'- "summary": pełne 1-2 zdania po polsku z głównym faktem (max 150 znaków)\n'
@@ -1342,7 +1337,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f'- "carousel_hook": mocny, emocjonalny hook (max 42 znaki)\n'
             f'- "carousel_facts": lista 3 krótkich punktów z faktami (każdy max 85 znaków)\n'
             f'- "carousel_question": polaryzujące pytanie do kibiców (max 75 znaków)\n'
-            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (34-44 słów, zero hashtagów i emotikonów)\n'
+            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (32-42 słów, zero źródeł zdjęć, zero hashtagów i emotikonów)\n'
             f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to mocny hook z emoji, potem 2-3 konkretne zdania z kulisami/liczbami pod wyszukiwarkę TikToka, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
             f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
@@ -1353,7 +1348,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
         payload = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.78}
+            "generationConfig": {"temperature": 0.75}
         }).encode('utf-8')
 
         for model_name in models_list:
@@ -1372,7 +1367,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                     carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title[:42]
                     carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
                     carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
-                    voiceover_script = strip_article_noise(parsed.get("voiceover_script", ""))
+                    voiceover_script = _sanitize_voiceover_script(parsed.get("voiceover_script", ""))
                     tiktok_caption = (parsed.get("tiktok_caption") or "").strip()
                     x_post = (parsed.get("x_post") or "").strip()
                     people_list = parsed.get("people", [])
@@ -1385,7 +1380,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         if len(carousel_facts) < 3:
                             carousel_facts = (paragraphs + [pl_summary])[:3]
                         if not voiceover_script:
-                            voiceover_script = f"{carousel_hook}! {' '.join(carousel_facts[:2])} {carousel_question}"
+                            voiceover_script = _sanitize_voiceover_script(f"{carousel_hook}! {' '.join(carousel_facts[:2])} {carousel_question}")
                         print(f"SUKCES Gemini ({model_name}): {pl_title}")
                         return (
                             pl_title, pl_summary, html_body, tiktok_caption, x_post,
@@ -1404,13 +1399,14 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
         time.sleep(1)
         pl_title = strip_article_noise(translate_chunk_to_pl(orig_title))
 
-    pl_full = strip_article_noise(fallback_translate_to_pl(cleaned_source_text[:1400]))
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if len(s.strip()) > 20]
-    pl_summary = fit_summary_cleanly(" ".join(sentences[:2]), max_chars=155) if sentences else fit_summary_cleanly(pl_full, max_chars=155)
-    html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_full}</p>"
-    fallback_facts = [fit_summary_cleanly(s, max_chars=85) for s in sentences[:3]]
+    pl_full = strip_article_noise(fallback_translate_to_pl(cleaned_source_text[:1200]))
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', pl_full) if len(s.strip()) > 20 and s.strip()[-1] in ".!?"]
+    pl_summary = " ".join(sentences[:2])[:170].rsplit(".", 1)[0] + "." if sentences else f"{pl_title}."
+    html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_summary}</p>"
+    fallback_facts = sentences[:3] if sentences else [pl_summary]
     fallback_q = "Dobra decyzja czy wielki błąd? Napisz w komentarzu!"
-    fallback_vo = f"Nikt się tego nie spodziewał! {pl_title}. {pl_summary} Co o tym myślisz? Napisz w komentarzu!"
+    core_fact = sentences[0] if sentences else pl_summary
+    fallback_vo = _sanitize_voiceover_script(f"Nikt się tego nie spodziewał! {pl_title}. {core_fact} Co o tym myślisz? Napisz w komentarzu!")
 
     entities = extract_english_entities(f"{orig_title} {pl_title}")
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
