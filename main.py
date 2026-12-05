@@ -15,7 +15,7 @@ import asyncio
 import subprocess
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
 import edge_tts
 import imageio_ffmpeg
 
@@ -34,8 +34,8 @@ BG_MUSIC_PATH = "bg_music.mp3"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 
-# Złoty środek pod retencję: dynamiczny, wyraźny głos bez efektu karabinu
 VOICE_NAME = "pl-PL-MarekNeural"
 VOICE_RATE = "+10%"
 VOICE_PITCH = "+5Hz"
@@ -526,6 +526,7 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
+# ================= ULEPSZONY SILNIK ZDJĘĆ HD + INTELIGENTNE KADROWANIE =================
 def is_valid_photo_url(url):
     if not url:
         return False
@@ -533,37 +534,54 @@ def is_valid_photo_url(url):
     bad_tokens = [
         "flag", "logo", "crest", "kit_", "icon", "map", "diagram",
         "signature", "trophy", "cartoon", "caricature", "drawing",
-        "stadium_plan", "lineup", "formation", ".svg", ".gif"
+        "stadium_plan", "lineup", "formation", ".svg", ".gif",
+        "award", "medal", "jersey", "shirt", "boots", "ball_only",
+        "cropped", "headshot", "passport", "mugshot", "coat_of_arms"
     ]
     if any(bad in lower for bad in bad_tokens):
         return False
-    return any(ext in lower for ext in [".jpg", ".jpeg", ".png"])
+    return any(ext in lower for ext in [".jpg", ".jpeg", ".png", ".webp"])
 
 def _score_commons_candidate(title, meta_date, width, height, club_hint=""):
     score = 0
     combined = f"{title} {meta_date}".lower()
 
     if "2026" in combined:
-        score += 120
+        score += 140
     elif "2025" in combined:
-        score += 105
+        score += 120
     elif "2024" in combined:
-        score += 85
+        score += 95
     elif "2023" in combined:
-        score += 35
+        score += 30
 
     if OLD_YEARS_PATTERN.search(combined):
-        score -= 90
+        score -= 120
+
+    action_words = ["vs", "match", "playing", "goal", "celebrat", "action", "stadium", "arena", "champions", "league", "cup", "final"]
+    if any(aw in combined for aw in action_words):
+        score += 55
+
+    boring_words = ["press_conference", "interview", "signing", "presentation", "training", "bench", "portrait"]
+    if any(bw in combined for bw in boring_words):
+        score -= 35
 
     if club_hint and len(club_hint.strip()) > 2:
         club_words = [w.lower() for w in club_hint.split() if len(w) > 3]
         if any(cw in combined for cw in club_words):
-            score += 45
+            score += 55
 
-    if width and width >= 800:
-        score += 15
-    if height and width and height >= width * 0.7:
-        score += 10
+    if width and width >= 1100:
+        score += 30
+    elif width and width < 750:
+        score -= 40
+
+    if height and width:
+        ratio = height / max(1, width)
+        if ratio >= 1.1:
+            score += 45
+        elif ratio >= 0.75:
+            score += 20
 
     return score
 
@@ -576,10 +594,10 @@ def fetch_wikimedia_commons_image(query_term, club_hint="", prefer_recent=True):
         "generator": "search",
         "gsrsearch": f"filetype:bitmap {query_term.strip()}",
         "gsrnamespace": "6",
-        "gsrlimit": "15",
+        "gsrlimit": "20",
         "prop": "imageinfo",
         "iiprop": "url|size|extmetadata",
-        "iiurlwidth": "1200"
+        "iiurlwidth": "1400"
     })
     url = f"{BASE_PREFIX}commons.wikimedia.org/w/api.php?{params}"
     headers = {"User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl)"}
@@ -599,7 +617,7 @@ def fetch_wikimedia_commons_image(query_term, club_hint="", prefer_recent=True):
 
                 if not is_valid_photo_url(thumb_url) or not is_valid_photo_url(page_title):
                     continue
-                if width and width < 450:
+                if width and width < 650:
                     continue
 
                 meta = info.get("extmetadata", {})
@@ -608,13 +626,13 @@ def fetch_wikimedia_commons_image(query_term, club_hint="", prefer_recent=True):
 
                 license_name = meta.get("LicenseShortName", {}).get("value", "CC BY-SA")
                 artist_raw = meta.get("Artist", {}).get("value", "Wikimedia Commons")
-                artist_clean = clean_html(artist_raw)[:40].strip() or "Wikimedia Commons"
+                artist_clean = clean_html(artist_raw)[:38].strip() or "Wikimedia Commons"
                 candidates.append((score, thumb_url, f"Fot. {artist_clean} ({license_name})"))
 
             if candidates:
                 candidates.sort(key=lambda x: x[0], reverse=True)
                 best_score, best_url, best_credit = candidates[0]
-                if not prefer_recent or best_score >= 20:
+                if not prefer_recent or best_score >= 30:
                     return best_url, best_credit
     except Exception:
         pass
@@ -633,7 +651,7 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         "exintro": "1",
         "explaintext": "1",
         "exsentences": "2",
-        "pithumbsize": "1200",
+        "pithumbsize": "1400",
         "pilicense": "free"
     })
     url = f"{BASE_PREFIX}{lang}.wikipedia.org/w/api.php?{params}"
@@ -662,6 +680,34 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         pass
     return None, None
 
+def fetch_pexels_football_image(query_term="football stadium match", index=0):
+    if not PEXELS_API_KEY:
+        return None, None
+    params = urllib.parse.urlencode({
+        "query": query_term,
+        "orientation": "portrait",
+        "size": "large",
+        "per_page": "8"
+    })
+    url = f"{BASE_PREFIX}api.pexels.com/v1/search?{params}"
+    req = urllib.request.Request(url, headers={
+        "Authorization": PEXELS_API_KEY,
+        "User-Agent": "PitchZoneBot/1.0"
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            photos = data.get("photos", [])
+            if photos:
+                chosen = photos[index % len(photos)]
+                src_url = chosen.get("src", {}).get("large2x") or chosen.get("src", {}).get("portrait")
+                photographer = chosen.get("photographer", "Pexels")
+                if src_url:
+                    return src_url, f"Fot. {photographer} (Pexels)"
+    except Exception as e:
+        print(f"Błąd Pexels API: {e}")
+    return None, None
+
 def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
     person_candidates = []
     for p in (people_list or []):
@@ -688,15 +734,15 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
         for rq in recent_queries:
             img, credit = fetch_wikimedia_commons_image(rq, club_hint=club_clean, prefer_recent=True)
             if img:
-                print(f"[FOTO-AKTUALNE] Znaleziono świeże zdjęcie ({rq})")
+                print(f"[FOTO-AKTUALNE] Znaleziono świeże zdjęcie meczowe ({rq})")
                 return img, credit
 
-        img, credit = fetch_wikimedia_commons_image(f"{person} football", club_hint=club_clean, prefer_recent=False)
+        img, credit = fetch_wikimedia_commons_image(f"{person} football match", club_hint=club_clean, prefer_recent=False)
         if img:
-            print(f"[FOTO-COMMONS] Znaleziono zdjęcie dla: {person}")
+            print(f"[FOTO-MECZOWE] Znaleziono zdjęcie dla: {person}")
             return img, credit
 
-        for q in (person, f"{person} footballer", f"{person} football manager"):
+        for q in (f"{person} footballer", f"{person} football manager", person):
             img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
             if img:
                 print(f"[FOTO-WIKI] Znaleziono zdjęcie piłkarskie dla: {person}")
@@ -704,22 +750,15 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
 
     stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_clean}")
     if stadium_name:
-        img, credit = fetch_wikimedia_commons_image(stadium_name, prefer_recent=False)
+        img, credit = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
         if img:
             print(f"[FOTO-STADION] Dopasowano stadion: {stadium_name}")
             return img, credit
-        img, credit = fetch_wikipedia_main_image(stadium_name, lang="en", require_football_context=False)
-        if img:
-            return img, credit
 
-    if club_clean and len(club_clean) > 2:
-        img, credit = fetch_wikimedia_commons_image(club_clean, prefer_recent=False)
-        if img:
-            print(f"[FOTO-TEMAT] Znaleziono dla tematu: {club_clean}")
-            return img, credit
-        img, credit = fetch_wikipedia_main_image(club_clean, lang="en", require_football_context=False)
-        if img:
-            return img, credit
+    pexels_img, pexels_credit = fetch_pexels_football_image("soccer stadium night match", index=index)
+    if pexels_img:
+        print("[FOTO-PEXELS] Użyto pionowego zdjęcia HD z Pexels")
+        return pexels_img, pexels_credit
 
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
@@ -780,6 +819,13 @@ def fit_summary_cleanly(summary_text, max_chars=155):
     trimmed = clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:-")
     return trimmed + "..." if trimmed else ""
 
+def _enhance_sports_photo(img):
+    rgb = img.convert("RGB")
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.14)
+    rgb = ImageEnhance.Color(rgb).enhance(1.16)
+    rgb = ImageEnhance.Sharpness(rgb).enhance(1.22)
+    return rgb.convert("RGBA")
+
 def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
     bg = None
     actual_credit = img_credit or "Unsplash (CC0)"
@@ -791,23 +837,55 @@ def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
         except Exception as e:
             print(f"Próba pobrania tła ({candidate_url}) nieudana: {e}")
 
-    if bg:
-        target_ratio = W / H
-        bg_ratio = bg.width / max(1, bg.height)
-        if bg_ratio > target_ratio:
-            new_h = H
-            new_w = int(new_h * bg_ratio)
-        else:
-            new_w = W
-            new_h = int(new_w / bg_ratio)
+    if not bg:
+        return Image.new("RGBA", (W, H), (14, 16, 28, 255)), actual_credit
 
-        bg = bg.resize((new_w, new_h), Image.Resampling.LANCZOS)
-        left = max(0, (new_w - W) // 2)
-        top = 0
-        bg = bg.crop((left, top, left + W, min(new_h, top + H)))
+    bg = _enhance_sports_photo(bg)
+    bg_ratio = bg.width / max(1, bg.height)
+
+    # Zdjęcie mocno poziome: chronimy boki przed obcięciem przez rozmyte tło + ostry kadr główny
+    if bg_ratio > 1.25:
+        fill_h = H
+        fill_w = int(fill_h * bg_ratio)
+        blurred_bg = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
+        left_b = max(0, (fill_w - W) // 2)
+        blurred_bg = blurred_bg.crop((left_b, 0, left_b + W, H)).filter(ImageFilter.GaussianBlur(radius=24))
+        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 130)))
+
+        fg_w = W
+        fg_h = int(fg_w / bg_ratio)
+        fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
+
+        paste_y = 145
+        blurred_bg.paste(fg, (0, paste_y))
+
+        fade_mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d_mask = ImageDraw.Draw(fade_mask)
+        for dy in range(60):
+            alpha = int(220 * (1 - dy / 60))
+            d_mask.line([(0, paste_y + dy), (W, paste_y + dy)], fill=(8, 10, 18, alpha))
+        bottom_edge = paste_y + fg_h
+        for dy in range(110):
+            alpha = int(245 * (dy / 110))
+            if bottom_edge - 110 + dy < H:
+                d_mask.line([(0, bottom_edge - 110 + dy), (W, bottom_edge - 110 + dy)], fill=(8, 10, 18, alpha))
+
+        final_canvas = Image.alpha_composite(blurred_bg, fade_mask)
+        return final_canvas, actual_credit
+
+    # Zdjęcie pionowe lub zbliżone do kwadratu: wypełnia pełny ekran 1080x1920
+    target_ratio = W / H
+    if bg_ratio > target_ratio:
+        new_h = H
+        new_w = int(new_h * bg_ratio)
     else:
-        bg = Image.new("RGBA", (W, H), (14, 16, 28, 255))
+        new_w = W
+        new_h = int(new_w / bg_ratio)
 
+    bg = bg.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    left = max(0, (new_w - W) // 2)
+    top = 0
+    bg = bg.crop((left, top, left + W, min(new_h, top + H)))
     return bg, actual_credit
 
 def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=5):
@@ -834,14 +912,6 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=5):
         draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color)
 
 def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
-    """
-    Generuje 5 szybkich, wysokoretencyjnych klatek (1080x1920):
-    1. HOOK (z ostrym paskiem PILNE + duży nagłówek)
-    2. FAKT 01/03 (pełny fokus na pierwszym konkretnym fakcie)
-    3. FAKT 02/03 (drugi konkretny fakt)
-    4. FAKT 03/03 (trzeci konkretny fakt)
-    5. WERDYKT KIBICÓW (prowokujące pytanie + CTA na PITCHZONE.PL)
-    """
     W, H = 1080, 1920
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = (badge_text or "NEWS").upper()
@@ -870,7 +940,6 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     hook_top = hook_bottom - hook_h
     badge_top = hook_top - 84
 
-    # Czerwony tag PILNE + badge ligi obok
     font_badge = load_font_safe(26, bold=True)
     pilne_txt = "⚡ PILNE"
     p_box = d1.textbbox((0, 0), pilne_txt, font=font_badge)
@@ -923,7 +992,6 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
             width=4
         )
 
-        # Licznik 01 / 03 + Etykieta
         step_txt = f"0{idx + 1} / 03"
         f_step = load_font_safe(30, bold=True)
         sw = df.textbbox((0, 0), step_txt, font=f_step)[2]
@@ -932,7 +1000,6 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
 
         df.text((104 + sw + 70, card_top + 64), fact_labels[idx], font=load_font_safe(26, bold=True), fill=(255, 230, 0, 255))
 
-        # Duży, czytelny tekst faktu wypełniający kartę
         f_big = load_font_safe(52, bold=True)
         wrapped_big = textwrap.wrap(fact_text, width=23)[:8]
         block_h = len(wrapped_big) * 68
@@ -942,7 +1009,6 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
             df.text((104, ty), line, font=f_big, fill=(255, 255, 255, 255))
             ty += 68
 
-        # Dolny pasek źródła wewnątrz karty
         df.line([(104, card_bottom - 95), (W - 104, card_bottom - 95)], fill=(255, 255, 255, 40), width=2)
         df.text((104, card_bottom - 68), f"PITCHZONE.PL  •  {badge_label}", font=load_font_safe(24, bold=True), fill=(180, 185, 205, 235))
 
@@ -1021,11 +1087,6 @@ def _format_ass_timestamp(seconds):
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
 def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass"):
-    """
-    Tworzy napisy w stylu TikTok / CapCut (.ass):
-    - 2-3 wyrazowe paczki z wyróżnieniem ostatniego słowa na biało dla lepszego skupienia wzroku
-    - Bezpieczna strefa dolno-środkowa (MarginV=290), ponad przyciskami i opisem TikToka
-    """
     words = [w.strip() for w in script_text.split() if w.strip()]
     if not words:
         return None
@@ -1119,10 +1180,6 @@ async def _synthesize_polish_tts_async(script_text, audio_path="lektor.mp3"):
     await communicate.save(audio_path)
 
 def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
-    """
-    Generuje dynamiczne, 5-scenowe wideo 30 FPS ze zmianą sceny co ~2.2-2.5 sekundy,
-    żółto-białymi napisami i opcjonalną muzyką w tle (bg_music.mp3).
-    """
     if not slide_paths or len(slide_paths) < 5:
         return None
 
@@ -1147,7 +1204,6 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     total_dur = max(9.5, audio_dur + 0.40)
     fade_dur = 0.28
 
-    # Podział czasu na 5 szybkich scen (Hook 22%, Fakty po 19%, Pytanie 21%)
     weights = [0.22, 0.19, 0.19, 0.19, 0.21]
     durations = [max(1.9, total_dur * w + fade_dur) for w in weights]
 
@@ -1159,7 +1215,6 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
 
-    # Różnorodny ruch kamery dla każdego z 5 slajdów
     zoom_exprs = [
         f"[0:v]scale=2160:3840,zoompan=z='min(zoom+0.0024,1.20)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames[0]}:s=1080x1920:fps={fps},format=yuv420p[v0];",
         f"[1:v]scale=2160:3840,zoompan=z='min(zoom+0.0014,1.12)':x='iw/2-(iw/zoom/2)+sin(on/18)*18':y='ih/2-(ih/zoom/2)':d={frames[1]}:s=1080x1920:fps={fps},format=yuv420p[v1];",
