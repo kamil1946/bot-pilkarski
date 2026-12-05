@@ -526,7 +526,7 @@ def clean_html(raw_html):
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
 
-# ================= ULEPSZONY SILNIK ZDJĘĆ HD + INTELIGENTNE KADROWANIE =================
+# ================= SILNIK ZDJĘĆ (OG:IMAGE Z ARTYKUŁU DO TIKTOKA + WIKIMEDIA NA WWW) =================
 def is_valid_photo_url(url):
     if not url:
         return False
@@ -680,34 +680,6 @@ def fetch_wikipedia_main_image(query_term, lang="en", require_football_context=F
         pass
     return None, None
 
-def fetch_pexels_football_image(query_term="football stadium match", index=0):
-    if not PEXELS_API_KEY:
-        return None, None
-    params = urllib.parse.urlencode({
-        "query": query_term,
-        "orientation": "portrait",
-        "size": "large",
-        "per_page": "8"
-    })
-    url = f"{BASE_PREFIX}api.pexels.com/v1/search?{params}"
-    req = urllib.request.Request(url, headers={
-        "Authorization": PEXELS_API_KEY,
-        "User-Agent": "PitchZoneBot/1.0"
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=8) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            photos = data.get("photos", [])
-            if photos:
-                chosen = photos[index % len(photos)]
-                src_url = chosen.get("src", {}).get("large2x") or chosen.get("src", {}).get("portrait")
-                photographer = chosen.get("photographer", "Pexels")
-                if src_url:
-                    return src_url, f"Fot. {photographer} (Pexels)"
-    except Exception as e:
-        print(f"Błąd Pexels API: {e}")
-    return None, None
-
 def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title="", index=0):
     person_candidates = []
     for p in (people_list or []):
@@ -734,31 +706,26 @@ def get_legal_article_image(people_list, club_or_topic, orig_title="", pl_title=
         for rq in recent_queries:
             img, credit = fetch_wikimedia_commons_image(rq, club_hint=club_clean, prefer_recent=True)
             if img:
-                print(f"[FOTO-AKTUALNE] Znaleziono świeże zdjęcie meczowe ({rq})")
+                print(f"[FOTO-WWW-AKTUALNE] Znaleziono świeże zdjęcie ({rq})")
                 return img, credit
 
         img, credit = fetch_wikimedia_commons_image(f"{person} football match", club_hint=club_clean, prefer_recent=False)
         if img:
-            print(f"[FOTO-MECZOWE] Znaleziono zdjęcie dla: {person}")
+            print(f"[FOTO-WWW-MECZOWE] Znaleziono zdjęcie dla: {person}")
             return img, credit
 
         for q in (f"{person} footballer", f"{person} football manager", person):
             img, credit = fetch_wikipedia_main_image(q, lang="en", require_football_context=True)
             if img:
-                print(f"[FOTO-WIKI] Znaleziono zdjęcie piłkarskie dla: {person}")
+                print(f"[FOTO-WWW-WIKI] Znaleziono zdjęcie piłkarskie dla: {person}")
                 return img, credit
 
     stadium_name = find_club_stadium_from_text(f"{orig_title} {pl_title} {club_clean}")
     if stadium_name:
         img, credit = fetch_wikimedia_commons_image(f"{stadium_name} match", prefer_recent=False)
         if img:
-            print(f"[FOTO-STADION] Dopasowano stadion: {stadium_name}")
+            print(f"[FOTO-WWW-STADION] Dopasowano stadion: {stadium_name}")
             return img, credit
-
-    pexels_img, pexels_credit = fetch_pexels_football_image("soccer stadium night match", index=index)
-    if pexels_img:
-        print("[FOTO-PEXELS] Użyto pionowego zdjęcia HD z Pexels")
-        return pexels_img, pexels_credit
 
     fallback_url = FALLBACK_IMAGES[index % len(FALLBACK_IMAGES)]
     return fallback_url, "Unsplash (CC0)"
@@ -799,11 +766,15 @@ def load_white_logo(target_height=46):
 def download_image_rgba(url):
     clean_u = sanitize_url(url)
     headers = {
-        "User-Agent": "PitchZoneBot/1.0 (https://pitchzone.pl; contact@pitchzone.pl) Python-urllib"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
     req = urllib.request.Request(clean_u, headers=headers)
-    with urllib.request.urlopen(req, timeout=12) as res:
-        return Image.open(io.BytesIO(res.read())).convert("RGBA")
+    with urllib.request.urlopen(req, timeout=14) as res:
+        img = Image.open(io.BytesIO(res.read())).convert("RGBA")
+        if img.width < 420 or img.height < 260:
+            raise ValueError(f"Zbyt mała rozdzielczość obrazu ({img.width}x{img.height})")
+        return img
 
 def fit_summary_cleanly(summary_text, max_chars=155):
     clean = strip_article_noise(summary_text)
@@ -821,15 +792,22 @@ def fit_summary_cleanly(summary_text, max_chars=155):
 
 def _enhance_sports_photo(img):
     rgb = img.convert("RGB")
-    rgb = ImageEnhance.Contrast(rgb).enhance(1.14)
-    rgb = ImageEnhance.Color(rgb).enhance(1.16)
-    rgb = ImageEnhance.Sharpness(rgb).enhance(1.22)
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.13)
+    rgb = ImageEnhance.Color(rgb).enhance(1.15)
+    rgb = ImageEnhance.Sharpness(rgb).enhance(1.20)
     return rgb.convert("RGBA")
 
-def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
+def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Unsplash (CC0)", W=1080, H=1920):
     bg = None
     actual_credit = img_credit or "Unsplash (CC0)"
-    for candidate_url, candidate_credit in [(img_url, actual_credit), (FALLBACK_IMAGES[0], "Unsplash (CC0)")]:
+    attempts = [(img_url, actual_credit)]
+    if backup_url and backup_url != img_url:
+        attempts.append((backup_url, backup_credit))
+    attempts.append((FALLBACK_IMAGES[0], "Unsplash (CC0)"))
+
+    for candidate_url, candidate_credit in attempts:
+        if not candidate_url:
+            continue
         try:
             bg = download_image_rgba(candidate_url)
             actual_credit = candidate_credit
@@ -843,32 +821,32 @@ def _prepare_base_photo(img_url, img_credit, W=1080, H=1920):
     bg = _enhance_sports_photo(bg)
     bg_ratio = bg.width / max(1, bg.height)
 
-    # Zdjęcie mocno poziome: chronimy boki przed obcięciem przez rozmyte tło + ostry kadr główny
-    if bg_ratio > 1.25:
+    # Zdjęcie poziome z artykułu (np. 16:9 / 3:2): rozmyte tło 9:16 + ostry nieucięty kadr główny w górnej części ekranu
+    if bg_ratio > 1.22:
         fill_h = H
         fill_w = int(fill_h * bg_ratio)
         blurred_bg = bg.resize((fill_w, fill_h), Image.Resampling.LANCZOS)
         left_b = max(0, (fill_w - W) // 2)
         blurred_bg = blurred_bg.crop((left_b, 0, left_b + W, H)).filter(ImageFilter.GaussianBlur(radius=24))
-        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 130)))
+        blurred_bg = Image.alpha_composite(blurred_bg, Image.new("RGBA", (W, H), (8, 10, 18, 135)))
 
         fg_w = W
         fg_h = int(fg_w / bg_ratio)
         fg = bg.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
 
-        paste_y = 145
+        paste_y = 148
         blurred_bg.paste(fg, (0, paste_y))
 
         fade_mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d_mask = ImageDraw.Draw(fade_mask)
-        for dy in range(60):
-            alpha = int(220 * (1 - dy / 60))
+        for dy in range(55):
+            alpha = int(215 * (1 - dy / 55))
             d_mask.line([(0, paste_y + dy), (W, paste_y + dy)], fill=(8, 10, 18, alpha))
         bottom_edge = paste_y + fg_h
-        for dy in range(110):
-            alpha = int(245 * (dy / 110))
-            if bottom_edge - 110 + dy < H:
-                d_mask.line([(0, bottom_edge - 110 + dy), (W, bottom_edge - 110 + dy)], fill=(8, 10, 18, alpha))
+        for dy in range(115):
+            alpha = int(248 * (dy / 115))
+            if bottom_edge - 115 + dy < H:
+                d_mask.line([(0, bottom_edge - 115 + dy), (W, bottom_edge - 115 + dy)], fill=(8, 10, 18, alpha))
 
         final_canvas = Image.alpha_composite(blurred_bg, fade_mask)
         return final_canvas, actual_credit
@@ -911,11 +889,13 @@ def _draw_header_and_dots(canvas, draw, badge_rgb, slide_idx, total_slides=5):
         color = (*badge_rgb, 255) if i == slide_idx else (255, 255, 255, 95)
         draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color)
 
-def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text):
+def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_code, hook_title, facts_list, question_text, backup_url=None, backup_credit="Unsplash (CC0)"):
     W, H = 1080, 1920
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     badge_label = (badge_text or "NEWS").upper()
-    base_bg, actual_credit = _prepare_base_photo(img_url, img_credit, W, H)
+    base_bg, actual_credit = _prepare_base_photo(
+        img_url, img_credit, backup_url=backup_url, backup_credit=backup_credit, W=W, H=H
+    )
 
     output_paths = []
 
@@ -923,10 +903,10 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
     s1 = base_bg.copy()
     ov1 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d_ov1 = ImageDraw.Draw(ov1)
-    for y in range(300):
-        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(215 * (1 - y / 300))))
-    for y in range(560, H):
-        ratio = min(1.0, (y - 560) / 780)
+    for y in range(280):
+        d_ov1.line([(0, y), (W, y)], fill=(6, 6, 10, int(215 * (1 - y / 280))))
+    for y in range(620, H):
+        ratio = min(1.0, (y - 620) / 760)
         d_ov1.line([(0, y), (W, y)], fill=(8, 8, 12, int(252 * (ratio ** 1.2))))
     s1 = Image.alpha_composite(s1, ov1)
     d1 = ImageDraw.Draw(s1)
@@ -959,7 +939,7 @@ def generate_vertical_slides(img_url, img_credit, source_name, badge_text, cat_c
         d1.text((98, curr_y), line, font=font_hook, fill=(255, 255, 255, 255))
         curr_y += 86
 
-    credit_short = (actual_credit or "Unsplash")[:36]
+    credit_short = (actual_credit or source_name)[:36]
     rf_font = load_font_safe(18, bold=False)
     d1.text((64, hook_bottom + 24), f"Źródło: {source_name}  •  Foto: {credit_short}", font=rf_font, fill=(185, 185, 200, 225))
 
@@ -1280,14 +1260,31 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     print(f"[VIDEO-VIRAL-5SCEN] Wygenerowano dynamiczne wideo ({total_dur:.1f}s): {output_video}")
     return output_video
 
-def fetch_source_facts(url, fallback_summary):
+def fetch_source_facts_and_og_image(url, fallback_summary):
+    og_img = None
     try:
         clean_u = sanitize_url(url)
         req = urllib.request.Request(clean_u, headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
         })
         with urllib.request.urlopen(req, timeout=12) as res:
             page_html = res.read().decode('utf-8', errors='ignore')
+
+        og_patterns = [
+            r'<meta[^>]+(?:property|name)=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']og:image["\']',
+            r'<meta[^>]+(?:property|name)=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']twitter:image["\']',
+        ]
+        for pat in og_patterns:
+            m = re.search(pat, page_html, flags=re.IGNORECASE)
+            if m:
+                candidate = sanitize_url(html.unescape(m.group(1)))
+                bad_og = ("logo", "default", "placeholder", "icon", "avatar", "brand", "bbc_sport", "site-icon")
+                if candidate.startswith("http") and not any(b in candidate.lower() for b in bad_og):
+                    og_img = candidate
+                    print(f"[FOTO-NEWS-OG] Znaleziono oryginalne zdjęcie artykułu: {og_img[:75]}...")
+                    break
 
         page_html = re.sub(r'<(script|style|nav|header|footer|button|aside)[^>]*>.*?</\1>', '', page_html, flags=re.DOTALL | re.IGNORECASE)
         raw_paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', page_html, flags=re.DOTALL | re.IGNORECASE)
@@ -1307,10 +1304,10 @@ def fetch_source_facts(url, fallback_summary):
                 break
 
         if paragraphs:
-            return "\n".join(paragraphs)
+            return "\n".join(paragraphs), og_img
     except Exception as e:
         print(f"Nie udało się odczytać źródła {url}: {e}")
-    return clean_html(fallback_summary)
+    return clean_html(fallback_summary), og_img
 
 def get_available_flash_models():
     if not GEMINI_API_KEY:
@@ -1632,7 +1629,7 @@ def check_news():
                         if new_sent_count > 0:
                             time.sleep(4)
 
-                        source_context = fetch_source_facts(link, rss_summary)
+                        source_context, article_og_img = fetch_source_facts_and_og_image(link, rss_summary)
                         (
                             pl_title, pl_summary, pl_html_body, social_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
@@ -1659,12 +1656,17 @@ def check_news():
                         if not social_post or "min czytania" in social_post.lower():
                             social_post = build_clean_social_post(pl_title, pl_summary, badge_text)
 
+                        # Do wideo na TikToka używamy aktualnego zdjęcia z artykułu (og:image), z zapasem na legal_img_url
+                        video_img_url = article_og_img or legal_img_url
+                        video_img_credit = source if article_og_img else legal_img_credit
+
                         slide_paths = []
                         video_path = None
                         try:
                             slide_paths = generate_vertical_slides(
-                                legal_img_url, legal_img_credit, source, badge_text, cat_code,
-                                carousel_hook, carousel_facts, carousel_question
+                                video_img_url, video_img_credit, source, badge_text, cat_code,
+                                carousel_hook, carousel_facts, carousel_question,
+                                backup_url=legal_img_url, backup_credit=legal_img_credit
                             )
                             video_path = generate_voiced_video(slide_paths, voiceover_script, cat_code=cat_code)
                         except Exception as ge:
