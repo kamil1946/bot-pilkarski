@@ -37,8 +37,8 @@ ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 
 VOICE_NAME = "pl-PL-MarekNeural"
-VOICE_RATE = "+10%"
-VOICE_PITCH = "+5Hz"
+VOICE_RATE = "+15%"
+VOICE_PITCH = "+6Hz"
 
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
@@ -821,7 +821,6 @@ def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Uns
     bg = _enhance_sports_photo(bg)
     bg_ratio = bg.width / max(1, bg.height)
 
-    # Zdjęcie poziome z artykułu (np. 16:9 / 3:2): rozmyte tło 9:16 + ostry nieucięty kadr główny w górnej części ekranu
     if bg_ratio > 1.22:
         fill_h = H
         fill_w = int(fill_h * bg_ratio)
@@ -851,7 +850,6 @@ def _prepare_base_photo(img_url, img_credit, backup_url=None, backup_credit="Uns
         final_canvas = Image.alpha_composite(blurred_bg, fade_mask)
         return final_canvas, actual_credit
 
-    # Zdjęcie pionowe lub zbliżone do kwadratu: wypełnia pełny ekran 1080x1920
     target_ratio = W / H
     if bg_ratio > target_ratio:
         new_h = H
@@ -1126,6 +1124,43 @@ def _build_tiktok_ass_captions(script_text, total_duration, ass_path="napisy.ass
 
     return ass_path
 
+def _prepare_tts_pronunciation(text):
+    """Poprawia wymowę angielskich słów i skrótów przez polskiego lektora TTS."""
+    s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', text or "")
+    s = re.sub(r'https?://\S+', '', s)
+    replacements = [
+        (r'\bPremier League\b', 'Premjer Lig'),
+        (r'\bChampions League\b', 'Lidze Mistrzów'),
+        (r'\bEuropa League\b', 'Lidze Europy'),
+        (r'\bConference League\b', 'Lidze Konferencji'),
+        (r'\bLa Liga\b', 'La Lidze'),
+        (r'\bSerie A\b', 'Serii A'),
+        (r'\bvs\.?\b', 'kontra'),
+        (r'\bmln\b', 'milionów'),
+        (r'\bmld\b', 'miliardów'),
+        (r'\btys\.\b', 'tysięcy'),
+        (r'\bMbappé\b|\bMbappe\b', 'Mbape'),
+        (r'\bVinicius\b|\bVinícius\b', 'Winicjusz'),
+        (r'\bBellingham\b', 'Belingam'),
+        (r'\bGuardiola\b', 'Gwardiola'),
+        (r'\bMourinho\b', 'Murinio'),
+        (r'\bLiverpool\b', 'Liwerpul'),
+        (r'\bManchester United\b|\bMan Utd\b', 'Manczester Junajted'),
+        (r'\bManchester City\b|\bMan City\b', 'Manczester Siti'),
+        (r'\bNewcastle\b', 'Njukasl'),
+        (r'\bTottenham\b', 'Totenham'),
+        (r'\bChelsea\b', 'Czelsi'),
+        (r'\bBayern\b', 'Bajern'),
+        (r'\bJuventus\b', 'Juwentus'),
+        (r'\bFC Barcelona\b', 'Barcelona'),
+        (r'\bReal Madrid\b', 'Real Madryt'),
+    ]
+    for pattern, repl in replacements:
+        s = re.sub(pattern, repl, s, flags=re.IGNORECASE)
+    s = s.replace(" — ", ", ").replace(" – ", ", ").replace(" - ", ", ")
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
+
 def _synthesize_elevenlabs_tts(script_text, audio_path="lektor.mp3"):
     if not ELEVENLABS_API_KEY:
         return False
@@ -1163,14 +1198,16 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     if not slide_paths or len(slide_paths) < 5:
         return None
 
-    clean_script = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', voiceover_script or "")
-    clean_script = re.sub(r'https?://\S+', '', clean_script)
-    clean_script = re.sub(r'\s+', ' ', clean_script).strip()
-    if len(clean_script) < 25:
-        clean_script = "Pilne wieści ze świata piłki nożnej! Zobacz szczegóły tej sytuacji i napisz w komentarzu, kto ma tu rację!"
+    display_script = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', voiceover_script or "")
+    display_script = re.sub(r'https?://\S+', '', display_script)
+    display_script = re.sub(r'\s+', ' ', display_script).strip()
+    if len(display_script) < 25:
+        display_script = "W piłkarskim świecie znów zawrzało! Zobacz szczegóły tej sytuacji i napisz w komentarzu, kto ma tu rację!"
 
-    if not _synthesize_elevenlabs_tts(clean_script, audio_path=audio_path):
-        asyncio.run(_synthesize_polish_tts_async(clean_script, audio_path=audio_path))
+    spoken_script = _prepare_tts_pronunciation(display_script)
+
+    if not _synthesize_elevenlabs_tts(spoken_script, audio_path=audio_path):
+        asyncio.run(_synthesize_polish_tts_async(spoken_script, audio_path=audio_path))
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -1190,7 +1227,7 @@ def generate_voiced_video(slide_paths, voiceover_script, cat_code="PL", output_v
     fps = 30
     frames = [int(d * fps) for d in durations]
 
-    ass_path = _build_tiktok_ass_captions(clean_script, total_dur, ass_path="napisy.ass")
+    ass_path = _build_tiktok_ass_captions(display_script, total_dur, ass_path="napisy.ass")
 
     badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
     hex_bar_color = f"0x{badge_rgb[0]:02x}{badge_rgb[1]:02x}{badge_rgb[2]:02x}"
@@ -1352,7 +1389,7 @@ def build_clean_social_post(pl_title, pl_summary, badge_text):
     if clean_sum and clean_sum.lower() not in pl_title.lower():
         return (
             f"🚨 {pl_title}\n\n"
-            f"{clean_sum}\n\n"
+            f"▪️ {clean_sum}\n\n"
             f"Kto ma tu rację? Dajcie znać w komentarzach! 👇\n\n"
             f"{hashtags}"
         )
@@ -1366,22 +1403,28 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     cleaned_source_text = strip_article_noise(source_text)
     if GEMINI_API_KEY and models_list:
         prompt = (
-            f"Jesteś topowym twórcą viralowych rolek piłkarskich PITCH ZONE na TikToka (stylem przypominasz najpopularniejsze kanały sportowe z milionowymi zasięgami).\n"
-            f"Na podstawie artykułu ze źródła ({source_name}) przygotuj konkretne informacje na portal oraz scenariusz ultra-wciągającej rolki.\n\n"
-            f"ZASADY VIRALOWEJ ROLKI:\n"
-            f"- Pierwsze zdanie lektora i 'carousel_hook' MUSZĄ uderzać w emocje, konflikt, szok albo stawkę (np. 'To może zniszczyć ich sezon!', 'Nikt się tego nie spodziewał!', 'Wielka burza w szatni!'). Zero nudnych, urzędowych nagłówków!\n"
-            f"- 'carousel_facts' to 3 osobne ekrany (każdy wyświetlany przez ~2.2 sekundy), więc każdy punkt musi być krótki, mocny i konkretny (max 85 znaków).\n"
-            f"- 'carousel_question' oraz koniec 'voiceover_script' MUSZĄ polaryzować kibiców i zmuszać do napisania komentarza (np. 'Kto ma rację — trener czy piłkarz?', 'Dobra decyzja czy wielki błąd klubu?').\n"
-            f"- Całość w 100% po polsku.\n\n"
-            f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z dziesięcioma polami:\n"
+            f"Jesteś topowym polskim twórcą rolek piłkarskich na TikToka (styl kanałów z milionowymi zasięgami — żywy, mówiony, emocjonalny, bez redakcyjnego drętwego języka).\n"
+            f"Na podstawie artykułu ze źródła ({source_name}) przygotuj materiały na portal oraz scenariusz dla lektora.\n\n"
+            f"JAK MA BRZMIEĆ 'voiceover_script' (KLUCZOWE!):\n"
+            f"- Pisz dokładnie tak, jak mówi charyzmatyczny prowadzący na TikToku — krótkimi, mocnymi zdaniami, z naturalnymi pauzami (przecinki, kropki, wykrzykniki).\n"
+            f"- ZAKAZ drętwych zwrotów typu: 'Jak informują media', 'Według doniesień', 'W dniu dzisiejszym', 'Warto zaznaczyć'.\n"
+            f"- Struktura 4 kroków (łącznie 36–46 słów, ok. 12–14 sekund mówienia):\n"
+            f"  1) HOOK (max 6 słów — uderzenie od 1. sekundy!): np. 'W szatni aż kipi po tym meczu!' lub 'Nikt nie spodziewał się takiego ruchu!'\n"
+            f"  2) KONKRET (2 krótkie zdania z nazwiskami, liczbami i faktem z artykułu).\n"
+            f"  3) STAWKA (1 krótkie zdanie, co to zmienia w tabeli, transferze lub szatni).\n"
+            f"  4) PROWOKACJA (bezpośrednie pytanie do widza na koniec, które wymusza komentarz): np. 'Dobra decyzja czy totalny strzał w kolano? Daj znać w komentarzu!'\n\n"
+            f"PRZYKŁAD IDEALNEGO 'voiceover_script':\n"
+            f"\"To może całkowicie wywrócić walkę o tytuł! Trener podjął szokującą decyzję i odstawił największą gwiazdę tuż przed hitem kolejki. W klubie wrze, a kibice są podzieleni na dwa obozy. Słuszny ruch czy ogromny błąd? Napisz w komentarzu!\"\n\n"
+            f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z jedenastoma polami:\n"
             f'- "title": konkretny nagłówek na stronę www po polsku (max 75 znaków)\n'
             f'- "summary": pełne 1-2 zdania po polsku z głównym faktem (max 150 znaków)\n'
             f'- "paragraphs": lista 3 konkretnych akapitów po polsku opisujących szczegóły wydarzenia\n'
-            f'- "carousel_hook": mocny, clickbaitowo-emocjonalny hook na 1. ekran wideo (max 44 znaki!)\n'
+            f'- "carousel_hook": mocny, emocjonalny hook na 1. ekran wideo (max 42 znaki!)\n'
             f'- "carousel_facts": lista 3 krótkich, konkretnych punktów na ekrany 2, 3 i 4 (każdy max 85 znaków)\n'
             f'- "carousel_question": polaryzujące pytanie do kibiców na 5. ekran (max 75 znaków)\n'
-            f'- "voiceover_script": dynamiczny tekst lektora na 11-13 sekund (32-40 słów, zaczyna się od mocnego hooka, potem 3 szybkie konkrety i prowokujące pytanie na koniec; bez hashtagów, emotikonów i skrótów)\n'
-            f'- "social_post": gotowy wpis na X/TikTok po polsku (max 220 znaków) — mocne zdanie + pytanie + 4 hashtagi (zawsze #PitchZone)\n'
+            f'- "voiceover_script": żywy, mówiony tekst lektora wg powyższej struktury 4 kroków (36-46 słów, zero hashtagów i emotikonów)\n'
+            f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to mocny hook z emoji, potem 2-3 konkretne zdania z kulisami/liczbami pod wyszukiwarkę TikToka, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
+            f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
             f'- "people": lista do 3 pełnych imion i nazwisk głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
             f'- "topic": dokładna angielska nazwa głównego klubu lub stadionu z artykułu\n\n'
             f"Oryginalny tytuł: {orig_title}\n"
@@ -1390,7 +1433,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
 
         payload = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.65}
+            "generationConfig": {"temperature": 0.78}
         }).encode('utf-8')
 
         for model_name in models_list:
@@ -1406,11 +1449,12 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                     pl_title = strip_article_noise(parsed.get("title", ""))
                     pl_summary = strip_article_noise(parsed.get("summary", ""))
                     paragraphs = [strip_article_noise(p) for p in parsed.get("paragraphs", []) if strip_article_noise(p)]
-                    carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title[:44]
+                    carousel_hook = strip_article_noise(parsed.get("carousel_hook", "")) or pl_title[:42]
                     carousel_facts = [strip_article_noise(f) for f in parsed.get("carousel_facts", []) if strip_article_noise(f)]
                     carousel_question = strip_article_noise(parsed.get("carousel_question", ""))
                     voiceover_script = strip_article_noise(parsed.get("voiceover_script", ""))
-                    social_post = (parsed.get("social_post") or "").strip()
+                    tiktok_caption = (parsed.get("tiktok_caption") or "").strip()
+                    x_post = (parsed.get("x_post") or "").strip()
                     people_list = parsed.get("people", [])
                     if isinstance(people_list, str):
                         people_list = [people_list] if people_list else []
@@ -1421,10 +1465,10 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
                         if len(carousel_facts) < 3:
                             carousel_facts = (paragraphs + [pl_summary])[:3]
                         if not voiceover_script:
-                            voiceover_script = f"{carousel_hook}. {' '.join(carousel_facts[:2])} {carousel_question}"
+                            voiceover_script = f"{carousel_hook}! {' '.join(carousel_facts[:2])} {carousel_question}"
                         print(f"SUKCES Gemini ({model_name}): {pl_title}")
                         return (
-                            pl_title, pl_summary, html_body, social_post,
+                            pl_title, pl_summary, html_body, tiktok_caption, x_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
                         )
             except urllib.error.HTTPError as he:
@@ -1446,34 +1490,47 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     html_body = "".join(f"<p>{s}</p>" for s in sentences[:5]) or f"<p>{pl_full}</p>"
     fallback_facts = [fit_summary_cleanly(s, max_chars=85) for s in sentences[:3]]
     fallback_q = "Dobra decyzja czy wielki błąd? Napisz w komentarzu!"
-    fallback_vo = f"Nikt się tego nie spodziewał! {pl_title}. {pl_summary} {fallback_q}"
+    fallback_vo = f"Nikt się tego nie spodziewał! {pl_title}. {pl_summary} Co o tym myślisz? Napisz w komentarzu!"
 
     entities = extract_english_entities(f"{orig_title} {pl_title}")
     guess_topic = entities[1] if len(entities) > 1 else (entities[0] if entities else "")
     return (
-        pl_title, pl_summary, html_body, "",
-        entities[:3], guess_topic, pl_title[:44], fallback_facts, fallback_q, fallback_vo
+        pl_title, pl_summary, html_body, "", "",
+        entities[:3], guess_topic, pl_title[:42], fallback_facts, fallback_q, fallback_vo
     )
 
-def send_to_discord_with_video(title, summary, portal_link, source, video_path, cover_slide_path=None, social_post=""):
+def send_to_discord_with_video(title, summary, portal_link, source, video_path, cover_slide_path=None, tiktok_caption="", x_post="", badge_text=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
         print("BŁĄD DISCORD: Brak poprawnego adresu DISCORD_WEBHOOK w Secrets!")
         return
 
-    ready_social = (social_post or "").strip()
-    if "#pitchzone" not in ready_social.lower():
-        ready_social = f"{ready_social}\n\n#PitchZone #PiłkaNożna".strip()
+    hashtags = generate_smart_hashtags(title, badge_text)
 
-    tiktok_social = re.sub(r'https?://\S+', '', ready_social).strip()
-    tiktok_social = f"{tiktok_social}\n\n📲 Cały artykuł i tabele na PITCHZONE.PL (link w bio)"
+    clean_x = re.sub(r'https?://\S+', '', (x_post or "")).strip()
+    if not clean_x:
+        clean_x = build_clean_social_post(title, summary, badge_text)
+    if "#pitchzone" not in clean_x.lower():
+        clean_x = f"{clean_x}\n\n{hashtags}".strip()
+
+    clean_tt = re.sub(r'https?://\S+', '', (tiktok_caption or "")).strip()
+    if not clean_tt:
+        clean_tt = (
+            f"🚨 {title.upper()}\n\n"
+            f"{summary}\n\n"
+            f"Zgadzacie się z takim obrotem spraw czy to duży błąd? Dajcie znać w komentarzu! 👇\n\n"
+            f"{hashtags}"
+        )
+    if "#pitchzone" not in clean_tt.lower():
+        clean_tt = f"{clean_tt}\n\n{hashtags}".strip()
+    clean_tt = f"{clean_tt}\n\n📲 Więcej szczegółów i tabele na PITCHZONE.PL (link w bio)"
 
     content_text = (
-        f"🚨 **NOWY NEWS PIŁKARSKI Z LEKTOREM ({source})**\n\n"
-        f"🔗 Link do artykułu: {portal_link}\n\n"
-        f"🐦 **Gotowy wpis na X (z linkiem):**\n"
-        f"```\n{ready_social}\n\n🔗 {portal_link}\n```\n"
-        f"🎬 **Gotowy opis na TikTok / Reels / Shorts (bez linku — pod zasięgi):**\n"
-        f"```\n{tiktok_social}\n```"
+        f"🚨 **NOWY NEWS PIŁKARSKI Z LEKTOREM ({source})**\n"
+        f"🔗 {portal_link}\n\n"
+        f"🎬 **OPIS NA TIKTOK / REELS / SHORTS (gotowy do wklejenia):**\n"
+        f"```\n{clean_tt}\n```\n"
+        f"🐦 **WPIS NA X / TWITTER:**\n"
+        f"```\n{clean_x}\n\n🔗 {portal_link}\n```"
     )
 
     if len(content_text) > 1950:
@@ -1631,7 +1688,7 @@ def check_news():
 
                         source_context, article_og_img = fetch_source_facts_and_og_image(link, rss_summary)
                         (
-                            pl_title, pl_summary, pl_html_body, social_post,
+                            pl_title, pl_summary, pl_html_body, tiktok_caption, x_post,
                             people_list, topic_name, carousel_hook, carousel_facts, carousel_question, voiceover_script
                         ) = summarize_in_polish_with_gemini(
                             orig_title, source_context, source, models_list
@@ -1653,10 +1710,6 @@ def check_news():
                             orig_title + " " + pl_title, pl_html_body, default_cat=default_cat
                         )
 
-                        if not social_post or "min czytania" in social_post.lower():
-                            social_post = build_clean_social_post(pl_title, pl_summary, badge_text)
-
-                        # Do wideo na TikToka używamy aktualnego zdjęcia z artykułu (og:image), z zapasem na legal_img_url
                         video_img_url = article_og_img or legal_img_url
                         video_img_credit = source if article_og_img else legal_img_credit
 
@@ -1676,7 +1729,8 @@ def check_news():
                         cover_path = slide_paths[0] if slide_paths else None
                         send_to_discord_with_video(
                             pl_title, pl_summary, portal_direct_link, source,
-                            video_path=video_path, cover_slide_path=cover_path, social_post=social_post
+                            video_path=video_path, cover_slide_path=cover_path,
+                            tiktok_caption=tiktok_caption, x_post=x_post, badge_text=badge_text
                         )
 
                         sent_links.add(link)
