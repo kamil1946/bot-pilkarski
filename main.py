@@ -9,6 +9,7 @@ import re
 import html
 import time
 import io
+import math
 import unicodedata
 import asyncio
 import subprocess
@@ -35,9 +36,9 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or "TX3LPaxmHKxFdv7VOQHJ"
 
-VOICE_NAME = "pl-PL-MarekNeural"
-VOICE_RATE = "+24%"
-VOICE_PITCH = "+2Hz"
+VOICE_NAME = "pl-PL-ZofiaNeural"
+VOICE_RATE = "+15%"
+VOICE_PITCH = "+4Hz"
 
 # standardowo sprawdzamy 2-3 newsy, żeby nie zapychać bota
 RSS_SOURCES = [
@@ -676,7 +677,17 @@ def download_image_rgba(url):
             raise ValueError(f"Zbyt mała rozdzielczość ({img.width}x{img.height})")
         return img
 
-def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_mouth_open=False, W=1080, H=1920):
+def _render_studio_base_frame(
+    photo_img,
+    ticker_title,
+    badge_text,
+    cat_code,
+    is_mouth_open=False,
+    t_sec=0.0,
+    is_talking=False,
+    W=1080,
+    H=1920,
+):
     if os.path.exists("studio_tlo.png"):
         studio_bg = Image.open("studio_tlo.png").convert("RGBA")
         if studio_bg.size != (W, H):
@@ -710,15 +721,33 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=f_tv_s, fill=(192, 219, 255, 255))
         studio_bg.paste(tv_overlay, (tv_x, tv_y), tv_overlay)
 
+    # Dynamiczna animacja kotki (ekspresja ruchem)
     char_file = "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
-    y_bounce = -6 if is_mouth_open else 0
-
     if os.path.exists(char_file):
         cat_img = Image.open(char_file).convert("RGBA")
-        cat_w = 600
+
+        if is_talking:
+            # żywsze gesty, przechylanie głowy i podskakiwanie w rytm mówienia
+            angle = math.sin(t_sec * 5.2) * 3.8
+            scale_pulse = 1.0 + (0.032 if is_mouth_open else 0.01) + math.sin(t_sec * 7.5) * 0.015
+            x_sway = int(math.sin(t_sec * 2.8) * 14)
+            y_bounce = int(-14 * abs(math.sin(t_sec * 6.5))) + (-8 if is_mouth_open else 0)
+        else:
+            # spokojne oddychanie w przerwach
+            angle = math.sin(t_sec * 1.6) * 1.2
+            scale_pulse = 1.0 + math.sin(t_sec * 2.2) * 0.012
+            x_sway = 0
+            y_bounce = int(math.sin(t_sec * 2.2) * 5)
+
+        cat_w = int(600 * scale_pulse)
         cat_h = int(cat_img.height * (cat_w / max(1, cat_img.width)))
         cat_resized = cat_img.resize((cat_w, cat_h), Image.Resampling.LANCZOS)
-        studio_bg.paste(cat_resized, (510, 615 + y_bounce), cat_resized)
+        cat_rot = cat_resized.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+
+        # kotwiczenie środka na dole, żeby nie „latała” poza biurkiem
+        base_x = 510 + (600 - cat_rot.width) // 2 + x_sway
+        base_y = 615 + (600 - cat_rot.height) // 2 + y_bounce
+        studio_bg.paste(cat_rot, (base_x, base_y), cat_rot)
     else:
         print(f"[STUDIO-WARN] Brak pliku postaci: {char_file}")
 
@@ -731,12 +760,13 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
     draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(15, 23, 42, 200))
     draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    def _wrap_banner(text, max_lines=2):
+    # Zawijanie nagłówka do 3 linii, żeby nigdy nie ucinało końcówki
+    def _wrap_banner(text, max_lines=3, max_chars=28):
         words = (text or "HIT TRANSFEROWY!").upper().split()
         lines, cur = [], ""
         for w in words:
             trial = (cur + " " + w).strip()
-            if len(trial) <= 22:
+            if len(trial) <= max_chars:
                 cur = trial
             else:
                 if cur:
@@ -749,18 +779,20 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         return lines or ["HIT TRANSFEROWY!"]
 
     banner_lines = _wrap_banner(ticker_title)
-    f_banner = load_font_safe(40 if len(banner_lines) == 2 else 44, bold=True)
+    font_sz = 36 if len(banner_lines) >= 3 else (40 if len(banner_lines) == 2 else 44)
+    line_step = 44 if len(banner_lines) >= 3 else 48
+    f_banner = load_font_safe(font_sz, bold=True)
     line_boxes = [draw.textbbox((0, 0), ln, font=f_banner) for ln in banner_lines]
     max_tw = max((b[2] - b[0]) for b in line_boxes)
     bw = min(W - 80, max_tw + 56)
     x0 = (W - bw) // 2
     x1 = x0 + bw
-    bh = 48 * len(banner_lines) + 36
+    bh = line_step * len(banner_lines) + 36
     draw.rounded_rectangle([(x0, 160), (x1, 160 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
     for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
         tw = b[2] - b[0]
         tx = x0 + (bw - tw) // 2 - b[0]
-        ty = 178 + idx * 48 - b[1]
+        ty = 178 + idx * line_step - b[1]
         draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
 
     f_brand = load_font_safe(24, bold=True)
@@ -862,7 +894,15 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
                 curr_words = pair
                 break
 
-        base_fr = _render_studio_base_frame(loaded_photos[photo_idx], ticker_title, badge_text, cat_code, is_mouth_open)
+        base_fr = _render_studio_base_frame(
+            loaded_photos[photo_idx],
+            ticker_title,
+            badge_text,
+            cat_code,
+            is_mouth_open=is_mouth_open,
+            t_sec=t_sec,
+            is_talking=is_talking,
+        )
         frame_img = _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open)
 
         p = f"frame_{f_idx:04d}.png"
