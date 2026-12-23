@@ -677,7 +677,6 @@ def download_image_rgba(url):
         return img
 
 def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_mouth_open=False, W=1080, H=1920):
-    # 1. Załaduj tło studia
     if os.path.exists("studio_tlo.png"):
         studio_bg = Image.open("studio_tlo.png").convert("RGBA")
         if studio_bg.size != (W, H):
@@ -685,8 +684,6 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
     else:
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
-    # 2. Wklej zdjęcie piłkarza na ekran po lewej (współrzędne TV screen z szablonu: x:42..630, y:580..1060)
-    # Dokładna ramka TV w szablonie: x=46, y=595, w=590, h=455
     tv_x, tv_y, tv_w, tv_h = 48, 600, 584, 440
     if photo_img:
         p_ratio = photo_img.width / max(1, photo_img.height)
@@ -701,36 +698,29 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
         studio_bg.paste(p_crop, (tv_x, tv_y), p_crop.convert("RGBA"))
 
-        # Pasek PILNE: PITCH ZONE na dole ekranu TV
         tv_overlay = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
         draw_tv = ImageDraw.Draw(tv_overlay)
-        badge_rgb = CATEGORY_META.get(cat_code, CATEGORY_META["PL"])[2]
 
-        draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235)) # czerwony
-        draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235)) # ciemny
+        draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235))
+        draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235))
         f_tv_p = load_font_safe(26, bold=True)
-        draw_tv.text((16, tv_h - 90), f"PILNE: PITCH ZONE", font=f_tv_p, fill=(255, 255, 255, 255))
+        draw_tv.text((16, tv_h - 90), "PILNE: PITCH ZONE", font=f_tv_p, fill=(255, 255, 255, 255))
         f_tv_s = load_font_safe(20, bold=True)
         draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=f_tv_s, fill=(192, 219, 255, 255))
         studio_bg.paste(tv_overlay, (tv_x, tv_y), tv_overlay)
 
-    # 3. Wklej kotkę-prezenterkę po prawej stronie (x=540..1080, y=600..1160)
-    # Lekki podskok (y_offset) przy otwartej buzi podczas mówienia
     char_file = "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
     y_bounce = -6 if is_mouth_open else 0
 
     if os.path.exists(char_file):
         cat_img = Image.open(char_file).convert("RGBA")
-        # dopasowanie skali i pozycji
         cat_w = 600
         cat_h = int(cat_img.height * (cat_w / max(1, cat_img.width)))
         cat_resized = cat_img.resize((cat_w, cat_h), Image.Resampling.LANCZOS)
         studio_bg.paste(cat_resized, (510, 615 + y_bounce), cat_resized)
 
-    # 4. Górny biały boks 'TRANSFER HIT!' / 'PILNE NEWSY'
     draw = ImageDraw.Draw(studio_bg)
-    
-    # Mały tag na samej górze
+
     f_pill = load_font_safe(22, bold=True)
     pill_txt = "NAJBARDZIEJ WYCZEKIWANE"
     pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
@@ -738,18 +728,16 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
     draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(15, 23, 42, 200))
     draw.text(((W - (pb[2] - pb[0])) // 2, 95), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    # Duży biały boks z nagłówkiem
     clean_ticker = (ticker_title or "HIT TRANSFEROWY!").upper()
     if len(clean_ticker) > 38:
         clean_ticker = clean_ticker[:36] + "..."
-    
+
     f_banner = load_font_safe(44, bold=True)
     bb = draw.textbbox((0, 0), clean_ticker, font=f_banner)
     bw = (bb[2] - bb[0]) + 54
     draw.rounded_rectangle([(W - bw) // 2, 160, (W + bw) // 2, 260], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
     draw.text(((W - (bb[2] - bb[0])) // 2, 182), clean_ticker, font=f_banner, fill=(0, 0, 0, 255))
 
-    # Subtelny znak wodny PITCH ZONE w lewym górnym rogu
     f_brand = load_font_safe(24, bold=True)
     draw.text((45, 95), "PITCH\nZONE", font=f_brand, fill=(255, 255, 255, 180))
 
@@ -814,7 +802,6 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
     total_dur = max(8.5, audio_dur + 0.45)
 
-    # Przygotuj zdjęcia piłkarzy na ekran TV
     loaded_photos = []
     for u, _ in photo_pool_with_credits[:4]:
         try:
@@ -825,42 +812,35 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     if not loaded_photos:
         loaded_photos.append(Image.new("RGBA", (800, 600), (30, 40, 60, 255)))
 
-    # Synchronizacja napisów i ruchu buzi kotki
     caption_segments, photo_cuts = _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
 
     fps = 25
     total_frames = int(round(total_dur * fps))
     frame_paths = []
 
-    # Generowanie klatek animacji
     for f_idx in range(total_frames):
         t_sec = f_idx / fps
 
-        # Sprawdź, które słowo lektor mówi w danej sekundzie (ruch buzi)
         is_talking = False
         for wt in raw_timings:
             if wt["start"] <= t_sec <= wt["end"] + 0.08:
                 is_talking = True
                 break
-        
-        # Szybkie kłapanie buzią (naprzemiennie co kilka klatek, gdy mówi)
+
         is_mouth_open = is_talking and ((f_idx // 3) % 2 == 1)
 
-        # Wybierz aktualne zdjęcie na TV screen (zmiana co cięcie)
         photo_idx = 0
         for idx, (c_start, c_end) in enumerate(photo_cuts):
             if c_start <= t_sec <= c_end:
                 photo_idx = idx % len(loaded_photos)
                 break
 
-        # Znajdź aktualne napisy
         curr_words = []
         for pair, seg_start, seg_end in caption_segments:
             if seg_start <= t_sec <= seg_end:
                 curr_words = pair
                 break
 
-        # Render klatki
         base_fr = _render_studio_base_frame(loaded_photos[photo_idx], ticker_title, badge_text, cat_code, is_mouth_open)
         frame_img = _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open)
 
@@ -868,7 +848,6 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
         frame_img.convert("RGB").save(p, "PNG")
         frame_paths.append(p)
 
-    # Składanie wideo przez FFmpeg
     cmd = [
         ffmpeg_exe, "-y",
         "-framerate", str(fps),
@@ -881,10 +860,11 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     ]
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    # Sprzątanie klatek
     for p in frame_paths:
-        try: os.remove(p)
-        except: pass
+        try:
+            os.remove(p)
+        except Exception:
+            pass
 
     if res.returncode == 0 and os.path.exists(output_video):
         print(f"[VIDEO-STUDIO-OK] Wygenerowano wideo w studio z kotką: {output_video}")
@@ -1135,6 +1115,7 @@ def get_available_flash_models():
         print("UWAGA: Brak klucza GEMINI_API_KEY!")
         return []
     discovered = []
+    blocked_tokens = ("lite", "tts", "image", "audio", "live", "native")
     try:
         url = f"{BASE_PREFIX}generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
         req = urllib.request.Request(url, headers={"User-Agent": "PitchZoneBot/1.0"})
@@ -1143,7 +1124,8 @@ def get_available_flash_models():
             for m in data.get("models", []):
                 name = m.get("name", "").replace("models/", "")
                 methods = m.get("supportedGenerationMethods", [])
-                if "generateContent" in methods and "flash" in name.lower() and "lite" not in name.lower():
+                low = name.lower()
+                if "generateContent" in methods and "flash" in low and not any(tok in low for tok in blocked_tokens):
                     discovered.append(name)
     except Exception as e:
         print(f"Nie udało się pobrać listy modeli Gemini: {e}")
@@ -1199,6 +1181,13 @@ def generate_smart_hashtags(pl_title, badge_text):
         if extra not in tags:
             tags.append(extra)
     return " ".join(tags[:5])
+
+def fit_summary_cleanly(text, max_chars=170):
+    s = re.sub(r'\s+', ' ', (text or "").strip())
+    if len(s) <= max_chars:
+        return s
+    cut = s[:max_chars].rsplit(" ", 1)[0].rstrip(",;:- ")
+    return (cut + "...") if cut else s[:max_chars]
 
 def build_clean_social_post(pl_title, pl_summary, badge_text):
     clean_sum = fit_summary_cleanly(pl_summary, max_chars=170)
@@ -1347,9 +1336,9 @@ def send_to_discord_with_video(title, summary, portal_link, source, video_path, 
         f"🚨 **STUDIO TELEWIZYJNE PITCH ZONE — WYDANIE SPECJALNE ({source})**\n"
         f"🔗 {portal_link}\n\n"
         f"🎬 **OPIS NA TIKTOK / REELS / SHORTS (gotowy do wklejenia):**\n"
-        f"```\n{clean_tt}\n```\n"
+        f"```\n{clean_tt[:750]}\n```\n"
         f"🐦 **WPIS NA X / TWITTER:**\n"
-        f"```\n{clean_x}\n\n🔗 {portal_link}\n```"
+        f"```\n{clean_x[:400]}\n\n🔗 {portal_link}\n```"
     )
 
     if len(content_text) > 1950:
