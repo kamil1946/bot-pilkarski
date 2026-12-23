@@ -682,11 +682,13 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         if studio_bg.size != (W, H):
             studio_bg = studio_bg.resize((W, H), Image.Resampling.LANCZOS)
     else:
+        print("[STUDIO-WARN] Brak pliku studio_tlo.png — używam pustego tła")
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
     tv_x, tv_y, tv_w, tv_h = 48, 600, 584, 440
     if photo_img:
-        p_ratio = photo_img.width / max(1, photo_img.height)
+        photo_rgba = photo_img.convert("RGBA")
+        p_ratio = photo_rgba.width / max(1, photo_rgba.height)
         tv_ratio = tv_w / tv_h
         if p_ratio > tv_ratio:
             nh = tv_h
@@ -694,13 +696,12 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         else:
             nw = tv_w
             nh = int(nw / p_ratio)
-        p_resized = photo_img.resize((nw, nh), Image.Resampling.LANCZOS)
+        p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
         p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
-        studio_bg.paste(p_crop, (tv_x, tv_y), p_crop.convert("RGBA"))
+        studio_bg.paste(p_crop, (tv_x, tv_y), p_crop)
 
         tv_overlay = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
         draw_tv = ImageDraw.Draw(tv_overlay)
-
         draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235))
         draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235))
         f_tv_p = load_font_safe(26, bold=True)
@@ -718,6 +719,8 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
         cat_h = int(cat_img.height * (cat_w / max(1, cat_img.width)))
         cat_resized = cat_img.resize((cat_w, cat_h), Image.Resampling.LANCZOS)
         studio_bg.paste(cat_resized, (510, 615 + y_bounce), cat_resized)
+    else:
+        print(f"[STUDIO-WARN] Brak pliku postaci: {char_file}")
 
     draw = ImageDraw.Draw(studio_bg)
 
@@ -726,17 +729,39 @@ def _render_studio_base_frame(photo_img, ticker_title, badge_text, cat_code, is_
     pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
     pw = (pb[2] - pb[0]) + 36
     draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(15, 23, 42, 200))
-    draw.text(((W - (pb[2] - pb[0])) // 2, 95), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
+    draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    clean_ticker = (ticker_title or "HIT TRANSFEROWY!").upper()
-    if len(clean_ticker) > 38:
-        clean_ticker = clean_ticker[:36] + "..."
+    def _wrap_banner(text, max_lines=2):
+        words = (text or "HIT TRANSFEROWY!").upper().split()
+        lines, cur = [], ""
+        for w in words:
+            trial = (cur + " " + w).strip()
+            if len(trial) <= 22:
+                cur = trial
+            else:
+                if cur:
+                    lines.append(cur)
+                cur = w
+                if len(lines) == max_lines:
+                    break
+        if cur and len(lines) < max_lines:
+            lines.append(cur)
+        return lines or ["HIT TRANSFEROWY!"]
 
-    f_banner = load_font_safe(44, bold=True)
-    bb = draw.textbbox((0, 0), clean_ticker, font=f_banner)
-    bw = (bb[2] - bb[0]) + 54
-    draw.rounded_rectangle([(W - bw) // 2, 160, (W + bw) // 2, 260], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
-    draw.text(((W - (bb[2] - bb[0])) // 2, 182), clean_ticker, font=f_banner, fill=(0, 0, 0, 255))
+    banner_lines = _wrap_banner(ticker_title)
+    f_banner = load_font_safe(40 if len(banner_lines) == 2 else 44, bold=True)
+    line_boxes = [draw.textbbox((0, 0), ln, font=f_banner) for ln in banner_lines]
+    max_tw = max((b[2] - b[0]) for b in line_boxes)
+    bw = min(W - 80, max_tw + 56)
+    x0 = (W - bw) // 2
+    x1 = x0 + bw
+    bh = 48 * len(banner_lines) + 36
+    draw.rounded_rectangle([(x0, 160), (x1, 160 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
+    for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
+        tw = b[2] - b[0]
+        tx = x0 + (bw - tw) // 2 - b[0]
+        ty = 178 + idx * 48 - b[1]
+        draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
 
     f_brand = load_font_safe(24, bold=True)
     draw.text((45, 95), "PITCH\nZONE", font=f_brand, fill=(255, 255, 255, 180))
@@ -761,8 +786,8 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
             f_cap = load_font_safe(72, bold=True)
             b1 = draw.textbbox((0, 0), w1, font=f_cap)
             b2 = draw.textbbox((0, 0), w2, font=f_cap)
-            x1 = (W - (b1[2] - b1[0])) // 2
-            x2 = (W - (b2[2] - b2[0])) // 2
+            x1 = (W - (b1[2] - b1[0])) // 2 - b1[0]
+            x2 = (W - (b2[2] - b2[0])) // 2 - b2[0]
             y1 = 1380
             y2 = 1475
 
@@ -772,7 +797,7 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
             draw.text((x2, y2), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
         else:
             total_w = w1_px + space_px + w2_px
-            start_x = (W - total_w) // 2
+            start_x = (W - total_w) // 2 - b1[0]
             pos_y = 1425
 
             draw.text((start_x + 5, pos_y + 6), w1, font=f_cap, fill=(0, 0, 0, 220))
@@ -802,6 +827,8 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
     total_dur = max(8.5, audio_dur + 0.45)
 
+    print(f"[STUDIO-ASSETS] tlo={os.path.exists('studio_tlo.png')}, otwarta={os.path.exists('kotka_otwarta.png')}, zamknieta={os.path.exists('kotka_zamknieta.png')}")
+
     loaded_photos = []
     for u, _ in photo_pool_with_credits[:4]:
         try:
@@ -814,19 +841,13 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
 
     caption_segments, photo_cuts = _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
 
-    fps = 25
+    fps = 24
     total_frames = int(round(total_dur * fps))
     frame_paths = []
 
     for f_idx in range(total_frames):
         t_sec = f_idx / fps
-
-        is_talking = False
-        for wt in raw_timings:
-            if wt["start"] <= t_sec <= wt["end"] + 0.08:
-                is_talking = True
-                break
-
+        is_talking = any(wt["start"] <= t_sec <= wt["end"] + 0.08 for wt in raw_timings)
         is_mouth_open = is_talking and ((f_idx // 3) % 2 == 1)
 
         photo_idx = 0
@@ -853,8 +874,9 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
         "-framerate", str(fps),
         "-i", "frame_%04d.png",
         "-i", audio_path,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "160k",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "128k",
         "-shortest",
         output_video
     ]
@@ -867,8 +889,11 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
             pass
 
     if res.returncode == 0 and os.path.exists(output_video):
-        print(f"[VIDEO-STUDIO-OK] Wygenerowano wideo w studio z kotką: {output_video}")
+        size_mb = os.path.getsize(output_video) / (1024 * 1024)
+        print(f"[VIDEO-STUDIO-OK] Wygenerowano wideo: {output_video} ({size_mb:.2f} MB)")
         return output_video
+
+    print(f"[VIDEO-STUDIO-ERR] FFmpeg kod={res.returncode}: {(res.stderr or '')[-500:]}")
     return None
 
 def _sanitize_voiceover_script(text):
