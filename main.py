@@ -15,7 +15,7 @@ import asyncio
 import subprocess
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance, ImageStat
+from PIL import Image, ImageDraw, ImageFont
 import edge_tts
 import imageio_ffmpeg
 
@@ -166,6 +166,7 @@ DEDUP_STOPWORDS = {
     "player", "star", "club", "team", "game", "match", "season", "league"
 }
 
+
 def sanitize_url(raw_url):
     u = (raw_url or "").strip()
     if "[" in u and "](" in u:
@@ -174,11 +175,13 @@ def sanitize_url(raw_url):
             return m.group(1).strip()
     return u.replace("[", "").replace("]", "")
 
+
 def get_github_contents_api_url():
     clean_repo = sanitize_url(GITHUB_REPO)
     clean_repo = re.sub(r'^https?://(api\.)?github\.com/(repos/)?', '', clean_repo).strip("/")
     clean_path = GITHUB_FILE_PATH.strip("/")
     return f"https://api.github.com/repos/{clean_repo}/contents/{clean_path}"
+
 
 def strip_article_noise(text):
     if not text:
@@ -196,6 +199,7 @@ def strip_article_noise(text):
     s = re.sub(r'\s+', ' ', s).strip()
     return s
 
+
 def normalize_title_tokens(title):
     s = (title or "").lower().replace("ł", "l")
     s = unicodedata.normalize("NFD", s)
@@ -209,6 +213,7 @@ def normalize_title_tokens(title):
         tokens.add(stem)
     return tokens
 
+
 def extract_proper_nouns_lower(text):
     words = re.findall(r'\b[A-ZÁÉÍÓÚÜÑĆŁŚŹŻ][a-záéíóúüñćłśźż]{3,}\b', text or "")
     ignore = {"The", "Oficjalnie", "Pilne", "Premier", "League", "Serie", "Liga", "Champions", "Europa", "Real", "United", "City"}
@@ -219,6 +224,7 @@ def extract_proper_nouns_lower(text):
             norm = "".join(c for c in norm if unicodedata.category(c) != "Mn")
             res.add(norm[:6] if len(norm) > 6 else norm)
     return res
+
 
 def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
     cand_tokens = normalize_title_tokens(f"{candidate_title} {orig_title}")
@@ -242,6 +248,7 @@ def is_duplicate_topic(candidate_title, existing_titles, orig_title=""):
             return True
     return False
 
+
 def fetch_existing_titles_from_github():
     if not GH_TOKEN:
         return []
@@ -261,6 +268,7 @@ def fetch_existing_titles_from_github():
         print(f"Nie udało się pobrać tytułów do deduplikacji: {e}")
         return []
 
+
 def create_article_slug(title):
     s = (title or "").lower().replace("ł", "l")
     s = unicodedata.normalize("NFD", s)
@@ -268,17 +276,20 @@ def create_article_slug(title):
     s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
     return s[:60]
 
+
 def load_sent_news():
     if os.path.exists(HISTORY_FILE):
         with open(HISTORY_FILE, "r", encoding="utf-8") as f:
             return set(line.strip() for line in f if line.strip())
     return set()
 
+
 def save_sent_news(sent_links):
     links_list = list(sent_links)[-1500:]
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         for link in links_list:
             f.write(f"{link}\n")
+
 
 def looks_english(text):
     if not text:
@@ -308,6 +319,7 @@ def looks_english(text):
     if has_pl_chars or pl_hits >= 2:
         return False
     return en_hits >= 1
+
 
 def translate_chunk_to_pl(text):
     if not text or not text.strip():
@@ -348,6 +360,7 @@ def translate_chunk_to_pl(text):
         print(f"Błąd tłumaczenia fragmentu: {e}")
         return text
 
+
 def fallback_translate_to_pl(text):
     if not text or not text.strip():
         return ""
@@ -369,6 +382,7 @@ def fallback_translate_to_pl(text):
         translated_parts.append(translate_chunk_to_pl(ch))
         time.sleep(0.4)
     return " ".join(translated_parts).strip()
+
 
 def extract_english_entities(orig_title):
     if not orig_title:
@@ -395,6 +409,7 @@ def extract_english_entities(orig_title):
     results.sort(key=lambda x: (-len(x.split()), -len(x)))
     return results[:6]
 
+
 def is_football_article(title, full_text=""):
     t = (title + " " + full_text[:400]).lower()
     spam_keywords = [
@@ -418,6 +433,7 @@ def is_football_article(title, full_text=""):
     ]
     return not any(bad in t for bad in non_football_keywords)
 
+
 def has_polish_player_abroad(title, full_text=""):
     t_title = (title or "").lower()
     t_body = (title + " " + full_text[:650]).lower()
@@ -427,6 +443,7 @@ def has_polish_player_abroad(title, full_text=""):
         if any(p in t_body for p in POLISH_PLAYERS_ABROAD):
             return True
     return False
+
 
 def detect_category(title, full_text="", default_cat=None):
     t_title = (title or "").lower()
@@ -495,6 +512,7 @@ def detect_category(title, full_text="", default_cat=None):
 
     return "OTHER", CATEGORY_META["OTHER"][0], CATEGORY_META["OTHER"][1]
 
+
 def clean_html(raw_html):
     if not raw_html:
         return ""
@@ -502,6 +520,7 @@ def clean_html(raw_html):
     text = html.unescape(text)
     text = re.sub(r'Shareclose panel.*?Copy link[A-Z]?', '', text, flags=re.IGNORECASE)
     return strip_article_noise(text)
+
 
 # ================= BEZPIECZNE ZDJĘCIA Z 3 ŹRÓDEŁ =================
 def _extract_rss_item_images(rss_item):
@@ -525,12 +544,14 @@ def _extract_rss_item_images(rss_item):
                         urls.append(clean_u)
     return urls
 
+
 def _match_official_club_x_handle(combined_text):
     lower = (combined_text or "").lower()
     for key, x_handle in OFFICIAL_CLUB_X_HANDLES.items():
         if re.search(r'\b' + re.escape(key) + r'\b', lower):
             return x_handle
     return None
+
 
 def _fetch_fresh_photos_from_official_x(x_handle, max_photos=6):
     if not x_handle:
@@ -575,6 +596,7 @@ def _fetch_fresh_photos_from_official_x(x_handle, max_photos=6):
 
     return found
 
+
 def _fetch_wikimedia_football_photos(person_or_club, max_photos=5):
     if not person_or_club or len(person_or_club.strip()) < 3:
         return []
@@ -609,6 +631,7 @@ def _fetch_wikimedia_football_photos(person_or_club, max_photos=5):
     except Exception as e:
         print(f"Błąd Wikimedia ({person_or_club}): {e}")
     return found
+
 
 def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic_name, article_images=None, source_name=""):
     pool = []
@@ -653,7 +676,8 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
 
     return pool[:10]
 
-# ================= GENERATOR WIDEO: ZAPĘTLONE WIDEO KOTKI + FALLBACK PNG =================
+
+# ================= GENERATOR WIDEO: ZAPĘTLONE WIDEO KOTKI (PING-PONG) + FALLBACK PNG =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -663,6 +687,7 @@ def load_font_safe(size, bold=True):
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
+
 
 def download_image_rgba(url):
     clean_u = sanitize_url(url)
@@ -677,8 +702,8 @@ def download_image_rgba(url):
             raise ValueError(f"Zbyt mała rozdzielczość ({img.width}x{img.height})")
         return img
 
+
 def _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking):
-    """Przełącza pozy kotki segmentami (używane tylko jako fallback, gdy brak kotka_loop.mp4)."""
     has_zdziwiona = os.path.exists("kotka_zdziwiona.png")
     has_wskazuje = os.path.exists("kotka_wskazuje.png")
 
@@ -687,6 +712,7 @@ def _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking):
     if 2.8 <= t_sec <= max(3.5, total_dur - 2.8) and has_wskazuje:
         return "kotka_wskazuje.png" if is_mouth_open else "kotka_zamknieta.png"
     return "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
+
 
 def _render_studio_base_frame(
     photo_img,
@@ -705,10 +731,9 @@ def _render_studio_base_frame(
         if studio_bg.size != (W, H):
             studio_bg = studio_bg.resize((W, H), Image.Resampling.LANCZOS)
     else:
-        print("[STUDIO-WARN] Brak pliku studio_tlo.png — używam pustego tła")
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
-    tv_x, tv_y, tv_w, tv_h = 48, 600, 584, 440
+    tv_x, tv_y, tv_w, tv_h = 42, 532, 468, 338
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -723,20 +748,9 @@ def _render_studio_base_frame(
         p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
         studio_bg.paste(p_crop, (tv_x, tv_y), p_crop)
 
-        tv_overlay = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
-        draw_tv = ImageDraw.Draw(tv_overlay)
-        draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235))
-        draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235))
-        f_tv_p = load_font_safe(26, bold=True)
-        draw_tv.text((16, tv_h - 90), "PILNE: PITCH ZONE", font=f_tv_p, fill=(255, 255, 255, 255))
-        f_tv_s = load_font_safe(20, bold=True)
-        draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=f_tv_s, fill=(192, 219, 255, 255))
-        studio_bg.paste(tv_overlay, (tv_x, tv_y), tv_overlay)
-
     char_file = _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking)
     if os.path.exists(char_file):
         cat_img = Image.open(char_file).convert("RGBA")
-
         if is_talking:
             angle = math.sin(t_sec * 5.2) * 4.2
             scale_pulse = 1.0 + (0.036 if is_mouth_open else 0.012) + math.sin(t_sec * 7.5) * 0.016
@@ -756,134 +770,8 @@ def _render_studio_base_frame(
         base_x = 510 + (600 - cat_rot.width) // 2 + x_sway
         base_y = 615 + (600 - cat_rot.height) // 2 + y_bounce
         studio_bg.paste(cat_rot, (base_x, base_y), cat_rot)
-    else:
-        print(f"[STUDIO-WARN] Brak pliku postaci: {char_file}")
 
     draw = ImageDraw.Draw(studio_bg)
-
-    f_pill = load_font_safe(22, bold=True)
-    pill_txt = "PILNE NEWSY • PITCH ZONE"
-    pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
-    pw = (pb[2] - pb[0]) + 36
-    draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(185, 28, 28, 230))
-    draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
-
-    def _wrap_banner(text, max_lines=3, max_chars=28):
-        words = (text or "HIT TRANSFEROWY!").upper().split()
-        lines, cur = [], ""
-        for w in words:
-            trial = (cur + " " + w).strip()
-            if len(trial) <= max_chars:
-                cur = trial
-            else:
-                if cur:
-                    lines.append(cur)
-                cur = w
-                if len(lines) == max_lines:
-                    break
-        if cur and len(lines) < max_lines:
-            lines.append(cur)
-        return lines or ["HIT TRANSFEROWY!"]
-
-    banner_lines = _wrap_banner(ticker_title)
-    font_sz = 36 if len(banner_lines) >= 3 else (40 if len(banner_lines) == 2 else 44)
-    line_step = 44 if len(banner_lines) >= 3 else 48
-    f_banner = load_font_safe(font_sz, bold=True)
-    line_boxes = [draw.textbbox((0, 0), ln, font=f_banner) for ln in banner_lines]
-    max_tw = max((b[2] - b[0]) for b in line_boxes)
-    bw = min(W - 80, max_tw + 56)
-    x0 = (W - bw) // 2
-    x1 = x0 + bw
-    bh = line_step * len(banner_lines) + 36
-    draw.rounded_rectangle([(x0, 160), (x1, 160 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
-    for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
-        tw = b[2] - b[0]
-        tx = x0 + (bw - tw) // 2 - b[0]
-        ty = 178 + idx * line_step - b[1]
-        draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
-
-    f_brand = load_font_safe(24, bold=True)
-    draw.text((45, 95), "PITCH\nZONE", font=f_brand, fill=(255, 255, 255, 180))
-
-    return studio_bg
-
-def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1920):
-    canvas = base_frame.copy()
-    draw = ImageDraw.Draw(canvas)
-
-    if words:
-        w1 = words[0].upper()
-        w2 = words[1].upper() if len(words) > 1 else ""
-
-        f_cap = load_font_safe(82, bold=True)
-        b1 = draw.textbbox((0, 0), w1, font=f_cap)
-        w1_px = b1[2] - b1[0]
-        space_px = 24 if w2 else 0
-        w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
-
-        if w2 and (w1_px + space_px + w2_px) > 940:
-            f_cap = load_font_safe(72, bold=True)
-            b1 = draw.textbbox((0, 0), w1, font=f_cap)
-            b2 = draw.textbbox((0, 0), w2, font=f_cap)
-            x1 = (W - (b1[2] - b1[0])) // 2 - b1[0]
-            x2 = (W - (b2[2] - b2[0])) // 2 - b2[0]
-            y1 = 1380
-            y2 = 1475
-
-            draw.text((x1 + 5, y1 + 6), w1, font=f_cap, fill=(0, 0, 0, 220))
-            draw.text((x2 + 5, y2 + 6), w2, font=f_cap, fill=(0, 0, 0, 220))
-            draw.text((x1, y1), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
-            draw.text((x2, y2), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
-        else:
-            total_w = w1_px + space_px + w2_px
-            start_x = (W - total_w) // 2 - b1[0]
-            pos_y = 1425
-
-            draw.text((start_x + 5, pos_y + 6), w1, font=f_cap, fill=(0, 0, 0, 220))
-            draw.text((start_x, pos_y), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
-            if w2:
-                x2 = start_x + w1_px + space_px
-                draw.text((x2 + 5, pos_y + 6), w2, font=f_cap, fill=(0, 0, 0, 220))
-                draw.text((x2, pos_y), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
-
-    return canvas
-
-def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080, H=1920):
-    """Tworzy przezroczystą warstwę z telewizorkiem, banerem i napisami do nałożenia na kotka_loop.mp4."""
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-
-    tv_x, tv_y, tv_w, tv_h = 48, 600, 584, 440
-    if photo_img:
-        photo_rgba = photo_img.convert("RGBA")
-        p_ratio = photo_rgba.width / max(1, photo_rgba.height)
-        tv_ratio = tv_w / tv_h
-        if p_ratio > tv_ratio:
-            nh = tv_h
-            nw = int(nh * p_ratio)
-        else:
-            nw = tv_w
-            nh = int(nw / p_ratio)
-        p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
-        p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
-        overlay.paste(p_crop, (tv_x, tv_y), p_crop)
-
-        tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
-        draw_tv = ImageDraw.Draw(tv_bar)
-        draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235))
-        draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235))
-        draw_tv.text((16, tv_h - 90), "PILNE: PITCH ZONE", font=load_font_safe(26, bold=True), fill=(255, 255, 255, 255))
-        draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(20, bold=True), fill=(192, 219, 255, 255))
-        overlay.paste(tv_bar, (tv_x, tv_y), tv_bar)
-
-    draw = ImageDraw.Draw(overlay)
-
-    f_pill = load_font_safe(22, bold=True)
-    pill_txt = "PILNE NEWSY • PITCH ZONE"
-    pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
-    pw = (pb[2] - pb[0]) + 36
-    draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(185, 28, 28, 230))
-    draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
-
     words_title = (ticker_title or "HIT TRANSFEROWY!").upper().split()
     banner_lines, cur = [], ""
     for w in words_title:
@@ -907,14 +795,104 @@ def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080
     bw = min(W - 80, max((b[2] - b[0]) for b in line_boxes) + 56)
     x0 = (W - bw) // 2
     bh = line_step * len(banner_lines) + 36
-    draw.rounded_rectangle([(x0, 160), (x0 + bw, 160 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
+    draw.rounded_rectangle([(x0, 235), (x0 + bw, 235 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
     for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
         tx = x0 + (bw - (b[2] - b[0])) // 2 - b[0]
-        ty = 178 + idx * line_step - b[1]
+        ty = 253 + idx * line_step - b[1]
         draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
 
-    draw.text((45, 95), "PITCH\nZONE", font=load_font_safe(24, bold=True), fill=(255, 255, 255, 180))
+    return studio_bg
 
+
+def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1920):
+    canvas = base_frame.copy()
+    draw = ImageDraw.Draw(canvas)
+
+    if words:
+        w1 = words[0].upper()
+        w2 = words[1].upper() if len(words) > 1 else ""
+        f_cap = load_font_safe(82, bold=True)
+        b1 = draw.textbbox((0, 0), w1, font=f_cap)
+        w1_px = b1[2] - b1[0]
+        space_px = 24 if w2 else 0
+        w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
+
+        if w2 and (w1_px + space_px + w2_px) > 940:
+            f_cap = load_font_safe(72, bold=True)
+            b1 = draw.textbbox((0, 0), w1, font=f_cap)
+            b2 = draw.textbbox((0, 0), w2, font=f_cap)
+            x1 = (W - (b1[2] - b1[0])) // 2 - b1[0]
+            x2 = (W - (b2[2] - b2[0])) // 2 - b2[0]
+            draw.text((x1, 1380), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+            draw.text((x2, 1475), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+        else:
+            start_x = (W - (w1_px + space_px + w2_px)) // 2 - b1[0]
+            draw.text((start_x, 1425), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+            if w2:
+                draw.text((start_x + w1_px + space_px, 1425), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+
+    return canvas
+
+
+def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080, H=1920):
+    """Nakłada zdjęcie idealnie w ekran telewizora z kotka_loop.mp4 + biały baner + napisy."""
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+
+    # Dokładne współrzędne ekranu TV w nowym kotka_loop.mp4 (skalowane do 1080x1920)
+    tv_x, tv_y, tv_w, tv_h = 42, 532, 468, 338
+    if photo_img:
+        photo_rgba = photo_img.convert("RGBA")
+        p_ratio = photo_rgba.width / max(1, photo_rgba.height)
+        tv_ratio = tv_w / tv_h
+        if p_ratio > tv_ratio:
+            nh = tv_h
+            nw = int(nh * p_ratio)
+        else:
+            nw = tv_w
+            nh = int(nw / p_ratio)
+        p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
+        p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
+        overlay.paste(p_crop, (tv_x, tv_y), p_crop)
+
+        tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
+        draw_tv = ImageDraw.Draw(tv_bar)
+        draw_tv.rectangle([(0, tv_h - 46), (tv_w, tv_h)], fill=(185, 28, 28, 235))
+        draw_tv.text((14, tv_h - 38), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(22, bold=True), fill=(255, 255, 255, 255))
+        overlay.paste(tv_bar, (tv_x, tv_y), tv_bar)
+
+    draw = ImageDraw.Draw(overlay)
+
+    # Biały baner z tytułem zaraz pod wbudowanym paskiem "PILNE NEWSY • PITCH ZONE"
+    words_title = (ticker_title or "HIT TRANSFEROWY!").upper().split()
+    banner_lines, cur = [], ""
+    for w in words_title:
+        trial = (cur + " " + w).strip()
+        if len(trial) <= 28:
+            cur = trial
+        else:
+            if cur:
+                banner_lines.append(cur)
+            cur = w
+            if len(banner_lines) == 3:
+                break
+    if cur and len(banner_lines) < 3:
+        banner_lines.append(cur)
+    banner_lines = banner_lines or ["HIT TRANSFEROWY!"]
+
+    font_sz = 36 if len(banner_lines) >= 3 else (40 if len(banner_lines) == 2 else 44)
+    line_step = 44 if len(banner_lines) >= 3 else 48
+    f_banner = load_font_safe(font_sz, bold=True)
+    line_boxes = [draw.textbbox((0, 0), ln, font=f_banner) for ln in banner_lines]
+    bw = min(W - 80, max((b[2] - b[0]) for b in line_boxes) + 56)
+    x0 = (W - bw) // 2
+    bh = line_step * len(banner_lines) + 36
+    draw.rounded_rectangle([(x0, 235), (x0 + bw, 235 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
+    for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
+        tx = x0 + (bw - (b[2] - b[0])) // 2 - b[0]
+        ty = 253 + idx * line_step - b[1]
+        draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
+
+    # Synchronizowane napisy na dole
     if curr_words:
         w1 = curr_words[0].upper()
         w2 = curr_words[1].upper() if len(curr_words) > 1 else ""
@@ -940,6 +918,7 @@ def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080
 
     return overlay
 
+
 def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_title="", badge_text="NEWS", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     display_script = _sanitize_voiceover_script(voiceover_script)
     spoken_script = _prepare_tts_pronunciation(display_script)
@@ -959,13 +938,8 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     total_dur = max(8.5, audio_dur + 0.45)
 
     use_loop = os.path.exists(CAT_LOOP_VIDEO_PATH)
-    print(
-        f"[STUDIO-ASSETS] kotka_loop={use_loop}, "
-        f"bg_music={os.path.exists(BG_MUSIC_PATH)}, "
-        f"tlo={os.path.exists('studio_tlo.png')}, "
-        f"wskazuje={os.path.exists('kotka_wskazuje.png')}, "
-        f"zdziwiona={os.path.exists('kotka_zdziwiona.png')}"
-    )
+    has_bgm = os.path.exists(BG_MUSIC_PATH)
+    print(f"[STUDIO-ASSETS] kotka_loop={use_loop}, bg_music={has_bgm}")
 
     loaded_photos = []
     for u, _ in photo_pool_with_credits[:4]:
@@ -1010,19 +984,25 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
             _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open).convert("RGB").save(p, "PNG")
         frame_paths.append(p)
 
-    has_bgm = os.path.exists(BG_MUSIC_PATH)
     if use_loop:
         cmd = [
             ffmpeg_exe, "-y",
-            "-stream_loop", "-1", "-i", CAT_LOOP_VIDEO_PATH,
+            "-i", CAT_LOOP_VIDEO_PATH,
             "-framerate", str(fps), "-i", "frame_%04d.png",
             "-i", audio_path,
         ]
+        # ping-pong: 0->koniec->0, żeby pętla nie miała widocznego cięcia
+        loop_v = (
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split[f][r];"
+            "[r]reverse[rev];"
+            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0[bg];"
+            "[bg][1:v]overlay=0:0[vout];"
+        )
         if has_bgm:
             cmd += ["-stream_loop", "-1", "-i", BG_MUSIC_PATH]
-            fc = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];[bg][1:v]overlay=0:0[vout];[2:a]volume=1.0[vo];[3:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            fc = loop_v + "[2:a]volume=1.0[vo];[3:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
         else:
-            fc = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];[bg][1:v]overlay=0:0[vout];[2:a]volume=1.0[aout]"
+            fc = loop_v + "[2:a]volume=1.0[aout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "[aout]"]
     else:
         cmd = [ffmpeg_exe, "-y", "-framerate", str(fps), "-i", "frame_%04d.png", "-i", audio_path]
@@ -1056,6 +1036,7 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     print(f"[VIDEO-STUDIO-ERR] FFmpeg kod={res.returncode}: {(res.stderr or '')[-500:]}")
     return None
 
+
 def _sanitize_voiceover_script(text):
     s = strip_article_noise(text or "")
     s = re.sub(r'[🚨👇🔊→•|#*`⚡🔥]', '', s)
@@ -1077,6 +1058,7 @@ def _sanitize_voiceover_script(text):
     if len(result) < 25:
         result = "Sprawdź najnowsze doniesienia piłkarskie na PitchZone. Co o tym sądzisz? Napisz w komentarzu!"
     return result
+
 
 def _prepare_tts_pronunciation(text):
     s = _sanitize_voiceover_script(text)
@@ -1113,6 +1095,7 @@ def _prepare_tts_pronunciation(text):
     s = s.replace(" — ", ", ").replace(" – ", ", ").replace(" - ", ", ")
     s = re.sub(r'\s+', ' ', s).strip()
     return s
+
 
 def _synthesize_elevenlabs_tts_with_timings(script_text, audio_path="lektor.mp3"):
     if not ELEVENLABS_API_KEY:
@@ -1182,6 +1165,7 @@ def _synthesize_elevenlabs_tts_with_timings(script_text, audio_path="lektor.mp3"
         print(f"[TTS-ELEVENLABS-ERR] {e} — przełączam na Edge-TTS")
         return False, []
 
+
 async def _synthesize_polish_tts_with_timings_async(script_text, audio_path="lektor.mp3"):
     communicate = edge_tts.Communicate(script_text, VOICE_NAME, rate=VOICE_RATE, pitch=VOICE_PITCH)
     word_timings = []
@@ -1198,6 +1182,7 @@ async def _synthesize_polish_tts_with_timings_async(script_text, audio_path="lek
                     "end": start_s + dur_s
                 })
     return word_timings
+
 
 def _build_synchronized_caption_segments(display_script, raw_timings, audio_dur):
     display_words = [w.strip() for w in display_script.split() if w.strip()]
@@ -1249,6 +1234,7 @@ def _build_synchronized_caption_segments(display_script, raw_timings, audio_dur)
 
     return caption_segments, photo_cuts
 
+
 def fetch_source_text_and_images(url, fallback_summary):
     found_images = []
     try:
@@ -1295,6 +1281,7 @@ def fetch_source_text_and_images(url, fallback_summary):
         print(f"Nie udało się odczytać źródła {url}: {e}")
     return clean_html(fallback_summary), found_images
 
+
 def get_available_flash_models():
     if not GEMINI_API_KEY:
         print("UWAGA: Brak klucza GEMINI_API_KEY!")
@@ -1320,6 +1307,7 @@ def get_available_flash_models():
         if fb not in discovered:
             discovered.append(fb)
     return discovered[:4]
+
 
 def generate_smart_hashtags(pl_title, badge_text):
     tags = []
@@ -1367,12 +1355,14 @@ def generate_smart_hashtags(pl_title, badge_text):
             tags.append(extra)
     return " ".join(tags[:5])
 
+
 def fit_summary_cleanly(text, max_chars=170):
     s = re.sub(r'\s+', ' ', (text or "").strip())
     if len(s) <= max_chars:
         return s
     cut = s[:max_chars].rsplit(" ", 1)[0].rstrip(",;:- ")
     return (cut + "...") if cut else s[:max_chars]
+
 
 def build_clean_social_post(pl_title, pl_summary, badge_text):
     clean_sum = fit_summary_cleanly(pl_summary, max_chars=170)
@@ -1389,6 +1379,7 @@ def build_clean_social_post(pl_title, pl_summary, badge_text):
         f"Pełne szczegóły wydarzenia znajdziecie w artykule na portalu. Co o tym sądzicie? 👇\n\n"
         f"{hashtags}"
     )
+
 
 def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models_list):
     cleaned_source_text = strip_article_noise(source_text)
@@ -1491,6 +1482,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
         entities[:3], guess_topic, pl_title[:42], fallback_facts, fallback_q, fallback_vo
     )
 
+
 def send_to_discord_with_video(title, summary, portal_link, source, video_path, cover_slide_path=None, tiktok_caption="", x_post="", badge_text=""):
     if not WEBHOOK_URL or "TUTAJ_WKLEJ" in WEBHOOK_URL:
         print("BŁĄD DISCORD: Brak adresu DISCORD_WEBHOOK!")
@@ -1586,6 +1578,7 @@ def send_to_discord_with_video(title, summary, portal_link, source, video_path, 
     except Exception as e:
         print(f"Błąd wysyłki tekstu na Discord: {e}")
 
+
 def balance_news_by_category(articles, max_per_category=25, max_total=150):
     counts = {}
     balanced = []
@@ -1597,6 +1590,7 @@ def balance_news_by_category(articles, max_per_category=25, max_total=150):
         if len(balanced) >= max_total:
             break
     return balanced
+
 
 def push_news_to_website(new_articles):
     if not GH_TOKEN or not new_articles:
@@ -1634,6 +1628,7 @@ def push_news_to_website(new_articles):
             print(f"SUKCES zapisu news.json na GitHub (HTTP {put_res.status}): dodano {len(new_articles)} art.")
     except Exception as e:
         print(f"Błąd zapisu news.json na GitHub ({api_url}): {e}")
+
 
 def check_news():
     sent_links = load_sent_news()
@@ -1753,6 +1748,7 @@ def check_news():
         push_news_to_website(website_batch)
     elif len(sent_links) > 0:
         save_sent_news(sent_links)
+
 
 if __name__ == "__main__":
     check_news()
