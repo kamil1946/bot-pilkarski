@@ -37,8 +37,8 @@ ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or "TX3LPaxmHKxFdv7VOQHJ"
 
 VOICE_NAME = "pl-PL-ZofiaNeural"
-VOICE_RATE = "+15%"
-VOICE_PITCH = "+4Hz"
+VOICE_RATE = "+18%"
+VOICE_PITCH = "+5Hz"
 
 # standardowo sprawdzamy 2-3 newsy, żeby nie zapychać bota
 RSS_SOURCES = [
@@ -653,7 +653,7 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
 
     return pool[:10]
 
-# ================= GENERATOR WIDEO: STUDIO TELEWIZYJNE Z KOTKĄ =================
+# ================= GENERATOR WIDEO: STUDIO TELEWIZYJNE Z KOTKĄ (4 POZY + MUZYKA) =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -677,6 +677,17 @@ def download_image_rgba(url):
             raise ValueError(f"Zbyt mała rozdzielczość ({img.width}x{img.height})")
         return img
 
+def _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking):
+    """Wybiera pozę kotki na podstawie etapu filmiku (hook -> fakty -> pytanie) z bezpiecznym fallbackiem."""
+    has_zdziwiona = os.path.exists("kotka_zdziwiona.png")
+    has_wskazuje = os.path.exists("kotka_wskazuje.png")
+
+    if is_mouth_open and (t_sec < 2.2 or t_sec > max(2.2, total_dur - 2.6)) and has_zdziwiona:
+        return "kotka_zdziwiona.png"
+    if is_talking and is_mouth_open and 3.0 <= t_sec <= max(3.5, total_dur - 3.0) and has_wskazuje:
+        return "kotka_wskazuje.png"
+    return "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
+
 def _render_studio_base_frame(
     photo_img,
     ticker_title,
@@ -684,6 +695,7 @@ def _render_studio_base_frame(
     cat_code,
     is_mouth_open=False,
     t_sec=0.0,
+    total_dur=12.0,
     is_talking=False,
     W=1080,
     H=1920,
@@ -721,20 +733,18 @@ def _render_studio_base_frame(
         draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=f_tv_s, fill=(192, 219, 255, 255))
         studio_bg.paste(tv_overlay, (tv_x, tv_y), tv_overlay)
 
-    # Dynamiczna animacja kotki (ekspresja ruchem)
-    char_file = "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
+    # Dynamiczna animacja kotki (ekspresja ruchem + przełączanie póz)
+    char_file = _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking)
     if os.path.exists(char_file):
         cat_img = Image.open(char_file).convert("RGBA")
 
         if is_talking:
-            # żywsze gesty, przechylanie głowy i podskakiwanie w rytm mówienia
-            angle = math.sin(t_sec * 5.2) * 3.8
-            scale_pulse = 1.0 + (0.032 if is_mouth_open else 0.01) + math.sin(t_sec * 7.5) * 0.015
-            x_sway = int(math.sin(t_sec * 2.8) * 14)
-            y_bounce = int(-14 * abs(math.sin(t_sec * 6.5))) + (-8 if is_mouth_open else 0)
+            angle = math.sin(t_sec * 5.2) * 4.2
+            scale_pulse = 1.0 + (0.036 if is_mouth_open else 0.012) + math.sin(t_sec * 7.5) * 0.016
+            x_sway = int(math.sin(t_sec * 2.8) * 16)
+            y_bounce = int(-16 * abs(math.sin(t_sec * 6.5))) + (-8 if is_mouth_open else 0)
         else:
-            # spokojne oddychanie w przerwach
-            angle = math.sin(t_sec * 1.6) * 1.2
+            angle = math.sin(t_sec * 1.6) * 1.4
             scale_pulse = 1.0 + math.sin(t_sec * 2.2) * 0.012
             x_sway = 0
             y_bounce = int(math.sin(t_sec * 2.2) * 5)
@@ -744,7 +754,6 @@ def _render_studio_base_frame(
         cat_resized = cat_img.resize((cat_w, cat_h), Image.Resampling.LANCZOS)
         cat_rot = cat_resized.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
 
-        # kotwiczenie środka na dole, żeby nie „latała” poza biurkiem
         base_x = 510 + (600 - cat_rot.width) // 2 + x_sway
         base_y = 615 + (600 - cat_rot.height) // 2 + y_bounce
         studio_bg.paste(cat_rot, (base_x, base_y), cat_rot)
@@ -754,13 +763,12 @@ def _render_studio_base_frame(
     draw = ImageDraw.Draw(studio_bg)
 
     f_pill = load_font_safe(22, bold=True)
-    pill_txt = "NAJBARDZIEJ WYCZEKIWANE"
+    pill_txt = "PILNE NEWSY • PITCH ZONE"
     pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
     pw = (pb[2] - pb[0]) + 36
-    draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(15, 23, 42, 200))
+    draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(185, 28, 28, 230))
     draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
 
-    # Zawijanie nagłówka do 3 linii, żeby nigdy nie ucinało końcówki
     def _wrap_banner(text, max_lines=3, max_chars=28):
         words = (text or "HIT TRANSFEROWY!").upper().split()
         lines, cur = [], ""
@@ -859,7 +867,14 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
     total_dur = max(8.5, audio_dur + 0.45)
 
-    print(f"[STUDIO-ASSETS] tlo={os.path.exists('studio_tlo.png')}, otwarta={os.path.exists('kotka_otwarta.png')}, zamknieta={os.path.exists('kotka_zamknieta.png')}")
+    print(
+        f"[STUDIO-ASSETS] tlo={os.path.exists('studio_tlo.png')}, "
+        f"otwarta={os.path.exists('kotka_otwarta.png')}, "
+        f"zamknieta={os.path.exists('kotka_zamknieta.png')}, "
+        f"wskazuje={os.path.exists('kotka_wskazuje.png')}, "
+        f"zdziwiona={os.path.exists('kotka_zdziwiona.png')}, "
+        f"bg_music={os.path.exists(BG_MUSIC_PATH)}"
+    )
 
     loaded_photos = []
     for u, _ in photo_pool_with_credits[:4]:
@@ -901,6 +916,7 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
             cat_code,
             is_mouth_open=is_mouth_open,
             t_sec=t_sec,
+            total_dur=total_dur,
             is_talking=is_talking,
         )
         frame_img = _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open)
@@ -909,17 +925,34 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
         frame_img.convert("RGB").save(p, "PNG")
         frame_paths.append(p)
 
-    cmd = [
-        ffmpeg_exe, "-y",
-        "-framerate", str(fps),
-        "-i", "frame_%04d.png",
-        "-i", audio_path,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "128k",
-        "-shortest",
-        output_video
-    ]
+    if os.path.exists(BG_MUSIC_PATH):
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-framerate", str(fps),
+            "-i", "frame_%04d.png",
+            "-i", audio_path,
+            "-stream_loop", "-1", "-i", BG_MUSIC_PATH,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "128k",
+            "-shortest",
+            output_video
+        ]
+    else:
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-framerate", str(fps),
+            "-i", "frame_%04d.png",
+            "-i", audio_path,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "128k",
+            "-shortest",
+            output_video
+        ]
+
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     for p in frame_paths:
@@ -1274,13 +1307,12 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
     cleaned_source_text = strip_article_noise(source_text)
     if GEMINI_API_KEY and models_list:
         prompt = (
-            f"Jesteś dziennikarzem sportowym robiącym konkretne, zrozumiałe 12-sekundowe newsy wideo (jak Kanał Sportowy / Meczyki).\n"
-            f"Widz musi od PIERWSZEGO zdania wiedzieć WPROST: KTO, CO ZROBIŁ, JAKI BYŁ WYNIK lub JAKA ZAPADŁA DECYZJA.\n\n"
-            f"BEZWZGLĘDNE ZASADY DLA 'voiceover_script' (32–42 słowa, 3–4 krótkie zdania):\n"
-            f"- ZAKAZ poetyckich, enigmatycznych wstępów bez treści! Nie pisz 'Nikt się tego nie spodziewał', 'Co wy żeście narobili', 'Zawrzało w świecie piłki'.\n"
-            f"- ZDANIE 1 (WPROST O CO CHODZI): Od razu podaj pełny kontekst — nazwę klubu/piłkarza, rywala, wynik meczu, transfer lub kontuzję! Przykład: 'Jagiellonia Białystok tylko zremisowała 1:1 z portugalską Santą Clarą i skomplikowała sobie sytuację w pucharach.'\n"
-            f"- ZDANIE 2-3 (KLUCZOWY KONKRET): Podaj najważniejszy szczegół z artykułu (kto strzelił gola, w której minucie, ile kosztuje transfer, co powiedział trener).\n"
-            f"- ZDANIE 4 (PYTANIE DO WIDZA): Krótkie, konkretne pytanie na koniec, np. 'Czy z taką grą mają szansę na awans? Napisz w komentarzu!'\n"
+            f"Jesteś dynamiczną, zadziorną prezenterką krótkich newsów piłkarskich na TikToku (styl Breaking News).\n"
+            f"Widz musi w PIERWSZEJ sekundzie dostać mocny, konkretny fakt: KTO, CO ZROBIŁ, JAKI WYNIK lub JAKA DECYZJA.\n\n"
+            f"BEZWZGLĘDNE ZASADY DLA 'voiceover_script' (30–40 słów, 3–4 krótkie, dynamiczne zdania):\n"
+            f"- ZDANIE 1 (MOCNY HOOK): Krótkie, energiczne wejście prosto z konkretami (np. 'Pilne wieści! Jagiellonia tylko remisuje 1:1 z Santą Clarą.').\n"
+            f"- ZDANIE 2-3 (KLUCZOWY KONKRET): Najważniejszy szczegół z artykułu (kto strzelił, jaka kwota, co powiedział trener).\n"
+            f"- ZDANIE 4 (PYTANIE): Krótkie pytanie do widza na koniec, np. 'Dobra decyzja czy wielki błąd? Napisz w komentarzu!'\n"
             f"- ZAKAZ wspominania o zdjęciach, źródłach, agencjach prasowych, emotikonach czy hashtagach.\n\n"
             f"Zwróć odpowiedź WYŁĄCZNIE jako czysty obiekt JSON z jedenastoma polami:\n"
             f'- "title": konkretny nagłówek na stronę www po polsku (max 75 znaków)\n'
@@ -1289,7 +1321,7 @@ def summarize_in_polish_with_gemini(orig_title, source_text, source_name, models
             f'- "carousel_hook": konkretny nagłówek bez lania wody (max 42 znaki)\n'
             f'- "carousel_facts": lista 3 krótkich punktów z faktami (każdy max 85 znaków)\n'
             f'- "carousel_question": konkretne pytanie do kibiców (max 75 znaków)\n'
-            f'- "voiceover_script": konkretny, mówiony tekst lektora mówiący WPROST o co chodzi od 1. zdania (32-42 słowa)\n'
+            f'- "voiceover_script": konkretny, mówiony tekst lektorki z mocnym hookiem od 1. zdania (30-40 słów)\n'
             f'- "tiktok_caption": angażujący opis pod TikToka/Reels (320-460 znaków): 1. linijka to konkretny news z emoji, potem 2-3 zdania z kulisami/liczbami, potem pytanie A czy B, na końcu 5 trafnych hashtagów (zawsze #PiłkaNożna #PitchZone)\n'
             f'- "x_post": ostry wpis newsowy na X/Twitter (max 230 znaków): zaczyna się od 🚨, potem 2 krótkie myślniki ▪️ z faktami + krótkie pytanie + 3 hashtagi (bez linku)\n'
             f'- "people": lista do 3 PEŁNYCH imion i nazwisk (imię + nazwisko!) głównych piłkarzy lub trenerów z artykułu w pisowni angielskiej\n'
