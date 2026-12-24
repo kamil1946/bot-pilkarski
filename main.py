@@ -31,6 +31,7 @@ GITHUB_FILE_PATH = "news.json"
 SITE_URL = BASE_PREFIX + "pitchzone.pl"
 LOGO_PATH = "logo-bramkarz.png"
 BG_MUSIC_PATH = "bg_music.mp3"
+CAT_LOOP_VIDEO_PATH = "kotka_loop.mp4"
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
@@ -40,7 +41,6 @@ VOICE_NAME = "pl-PL-ZofiaNeural"
 VOICE_RATE = "+18%"
 VOICE_PITCH = "+5Hz"
 
-# standardowo sprawdzamy 2-3 newsy, żeby nie zapychać bota
 RSS_SOURCES = [
     ("Weszło", BASE_PREFIX + "weszlo.com/feed/", "EKS", 2),
     ("Football Italia", BASE_PREFIX + "football-italia.net/feed/", "SA", 3),
@@ -653,7 +653,7 @@ def collect_topic_specific_fresh_photos(orig_title, pl_title, people_list, topic
 
     return pool[:10]
 
-# ================= GENERATOR WIDEO: STUDIO TELEWIZYJNE Z KOTKĄ (4 POZY + MUZYKA) =================
+# ================= GENERATOR WIDEO: ZAPĘTLONE WIDEO KOTKI + FALLBACK PNG =================
 def load_font_safe(size, bold=True):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -678,14 +678,14 @@ def download_image_rgba(url):
         return img
 
 def _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking):
-    """Wybiera pozę kotki na podstawie etapu filmiku (hook -> fakty -> pytanie) z bezpiecznym fallbackiem."""
+    """Przełącza pozy kotki segmentami (używane tylko jako fallback, gdy brak kotka_loop.mp4)."""
     has_zdziwiona = os.path.exists("kotka_zdziwiona.png")
     has_wskazuje = os.path.exists("kotka_wskazuje.png")
 
-    if is_mouth_open and (t_sec < 2.2 or t_sec > max(2.2, total_dur - 2.6)) and has_zdziwiona:
-        return "kotka_zdziwiona.png"
-    if is_talking and is_mouth_open and 3.0 <= t_sec <= max(3.5, total_dur - 3.0) and has_wskazuje:
-        return "kotka_wskazuje.png"
+    if (t_sec < 2.8 or t_sec > max(2.8, total_dur - 2.8)) and has_zdziwiona:
+        return "kotka_zdziwiona.png" if is_mouth_open else "kotka_zamknieta.png"
+    if 2.8 <= t_sec <= max(3.5, total_dur - 2.8) and has_wskazuje:
+        return "kotka_wskazuje.png" if is_mouth_open else "kotka_zamknieta.png"
     return "kotka_otwarta.png" if is_mouth_open else "kotka_zamknieta.png"
 
 def _render_studio_base_frame(
@@ -733,7 +733,6 @@ def _render_studio_base_frame(
         draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=f_tv_s, fill=(192, 219, 255, 255))
         studio_bg.paste(tv_overlay, (tv_x, tv_y), tv_overlay)
 
-    # Dynamiczna animacja kotki (ekspresja ruchem + przełączanie póz)
     char_file = _choose_cat_pose_file(t_sec, total_dur, is_mouth_open, is_talking)
     if os.path.exists(char_file):
         cat_img = Image.open(char_file).convert("RGBA")
@@ -849,6 +848,98 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
 
     return canvas
 
+def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080, H=1920):
+    """Tworzy przezroczystą warstwę z telewizorkiem, banerem i napisami do nałożenia na kotka_loop.mp4."""
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+
+    tv_x, tv_y, tv_w, tv_h = 48, 600, 584, 440
+    if photo_img:
+        photo_rgba = photo_img.convert("RGBA")
+        p_ratio = photo_rgba.width / max(1, photo_rgba.height)
+        tv_ratio = tv_w / tv_h
+        if p_ratio > tv_ratio:
+            nh = tv_h
+            nw = int(nh * p_ratio)
+        else:
+            nw = tv_w
+            nh = int(nw / p_ratio)
+        p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
+        p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
+        overlay.paste(p_crop, (tv_x, tv_y), p_crop)
+
+        tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
+        draw_tv = ImageDraw.Draw(tv_bar)
+        draw_tv.rectangle([(0, tv_h - 95), (tv_w, tv_h - 38)], fill=(185, 28, 28, 235))
+        draw_tv.rectangle([(0, tv_h - 38), (tv_w, tv_h)], fill=(15, 23, 42, 235))
+        draw_tv.text((16, tv_h - 90), "PILNE: PITCH ZONE", font=load_font_safe(26, bold=True), fill=(255, 255, 255, 255))
+        draw_tv.text((16, tv_h - 32), f"WIADOMOŚCI SPORTOWE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(20, bold=True), fill=(192, 219, 255, 255))
+        overlay.paste(tv_bar, (tv_x, tv_y), tv_bar)
+
+    draw = ImageDraw.Draw(overlay)
+
+    f_pill = load_font_safe(22, bold=True)
+    pill_txt = "PILNE NEWSY • PITCH ZONE"
+    pb = draw.textbbox((0, 0), pill_txt, font=f_pill)
+    pw = (pb[2] - pb[0]) + 36
+    draw.rounded_rectangle([(W - pw) // 2, 85, (W + pw) // 2, 135], radius=25, fill=(185, 28, 28, 230))
+    draw.text(((W - (pb[2] - pb[0])) // 2 - pb[0], 95 - pb[1]), pill_txt, font=f_pill, fill=(255, 255, 255, 255))
+
+    words_title = (ticker_title or "HIT TRANSFEROWY!").upper().split()
+    banner_lines, cur = [], ""
+    for w in words_title:
+        trial = (cur + " " + w).strip()
+        if len(trial) <= 28:
+            cur = trial
+        else:
+            if cur:
+                banner_lines.append(cur)
+            cur = w
+            if len(banner_lines) == 3:
+                break
+    if cur and len(banner_lines) < 3:
+        banner_lines.append(cur)
+    banner_lines = banner_lines or ["HIT TRANSFEROWY!"]
+
+    font_sz = 36 if len(banner_lines) >= 3 else (40 if len(banner_lines) == 2 else 44)
+    line_step = 44 if len(banner_lines) >= 3 else 48
+    f_banner = load_font_safe(font_sz, bold=True)
+    line_boxes = [draw.textbbox((0, 0), ln, font=f_banner) for ln in banner_lines]
+    bw = min(W - 80, max((b[2] - b[0]) for b in line_boxes) + 56)
+    x0 = (W - bw) // 2
+    bh = line_step * len(banner_lines) + 36
+    draw.rounded_rectangle([(x0, 160), (x0 + bw, 160 + bh)], radius=24, fill=(255, 255, 255, 255), outline=(15, 23, 42, 255), width=3)
+    for idx, (ln, b) in enumerate(zip(banner_lines, line_boxes)):
+        tx = x0 + (bw - (b[2] - b[0])) // 2 - b[0]
+        ty = 178 + idx * line_step - b[1]
+        draw.text((tx, ty), ln, font=f_banner, fill=(0, 0, 0, 255))
+
+    draw.text((45, 95), "PITCH\nZONE", font=load_font_safe(24, bold=True), fill=(255, 255, 255, 180))
+
+    if curr_words:
+        w1 = curr_words[0].upper()
+        w2 = curr_words[1].upper() if len(curr_words) > 1 else ""
+        f_cap = load_font_safe(82, bold=True)
+        b1 = draw.textbbox((0, 0), w1, font=f_cap)
+        w1_px = b1[2] - b1[0]
+        space_px = 24 if w2 else 0
+        w2_px = (draw.textbbox((0, 0), w2, font=f_cap)[2] - draw.textbbox((0, 0), w2, font=f_cap)[0]) if w2 else 0
+
+        if w2 and (w1_px + space_px + w2_px) > 940:
+            f_cap = load_font_safe(72, bold=True)
+            b1 = draw.textbbox((0, 0), w1, font=f_cap)
+            b2 = draw.textbbox((0, 0), w2, font=f_cap)
+            x1 = (W - (b1[2] - b1[0])) // 2 - b1[0]
+            x2 = (W - (b2[2] - b2[0])) // 2 - b2[0]
+            draw.text((x1, 1380), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+            draw.text((x2, 1475), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+        else:
+            start_x = (W - (w1_px + space_px + w2_px)) // 2 - b1[0]
+            draw.text((start_x, 1425), w1, font=f_cap, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+            if w2:
+                draw.text((start_x + w1_px + space_px, 1425), w2, font=f_cap, fill=(255, 220, 0, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+
+    return overlay
+
 def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_title="", badge_text="NEWS", cat_code="PL", output_video="pitchzone_lektor.mp4", audio_path="lektor.mp3"):
     display_script = _sanitize_voiceover_script(voiceover_script)
     spoken_script = _prepare_tts_pronunciation(display_script)
@@ -867,20 +958,19 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     audio_dur = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 10.5
     total_dur = max(8.5, audio_dur + 0.45)
 
+    use_loop = os.path.exists(CAT_LOOP_VIDEO_PATH)
     print(
-        f"[STUDIO-ASSETS] tlo={os.path.exists('studio_tlo.png')}, "
-        f"otwarta={os.path.exists('kotka_otwarta.png')}, "
-        f"zamknieta={os.path.exists('kotka_zamknieta.png')}, "
+        f"[STUDIO-ASSETS] kotka_loop={use_loop}, "
+        f"bg_music={os.path.exists(BG_MUSIC_PATH)}, "
+        f"tlo={os.path.exists('studio_tlo.png')}, "
         f"wskazuje={os.path.exists('kotka_wskazuje.png')}, "
-        f"zdziwiona={os.path.exists('kotka_zdziwiona.png')}, "
-        f"bg_music={os.path.exists(BG_MUSIC_PATH)}"
+        f"zdziwiona={os.path.exists('kotka_zdziwiona.png')}"
     )
 
     loaded_photos = []
     for u, _ in photo_pool_with_credits[:4]:
         try:
-            img = download_image_rgba(u)
-            loaded_photos.append(img)
+            loaded_photos.append(download_image_rgba(u))
         except Exception:
             continue
     if not loaded_photos:
@@ -894,9 +984,6 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
 
     for f_idx in range(total_frames):
         t_sec = f_idx / fps
-        is_talking = any(wt["start"] <= t_sec <= wt["end"] + 0.08 for wt in raw_timings)
-        is_mouth_open = is_talking and ((f_idx // 3) % 2 == 1)
-
         photo_idx = 0
         for idx, (c_start, c_end) in enumerate(photo_cuts):
             if c_start <= t_sec <= c_end:
@@ -909,50 +996,50 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
                 curr_words = pair
                 break
 
-        base_fr = _render_studio_base_frame(
-            loaded_photos[photo_idx],
-            ticker_title,
-            badge_text,
-            cat_code,
-            is_mouth_open=is_mouth_open,
-            t_sec=t_sec,
-            total_dur=total_dur,
-            is_talking=is_talking,
-        )
-        frame_img = _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open)
-
         p = f"frame_{f_idx:04d}.png"
-        frame_img.convert("RGB").save(p, "PNG")
+        if use_loop:
+            ov = _build_overlay_layer(loaded_photos[photo_idx], ticker_title, badge_text, curr_words)
+            ov.save(p, "PNG")
+        else:
+            is_talking = any(wt["start"] <= t_sec <= wt["end"] + 0.08 for wt in raw_timings)
+            is_mouth_open = is_talking and ((f_idx // 3) % 2 == 1)
+            base_fr = _render_studio_base_frame(
+                loaded_photos[photo_idx], ticker_title, badge_text, cat_code,
+                is_mouth_open=is_mouth_open, t_sec=t_sec, total_dur=total_dur, is_talking=is_talking,
+            )
+            _render_studio_caption_overlay(base_fr, curr_words, is_mouth_open).convert("RGB").save(p, "PNG")
         frame_paths.append(p)
 
-    if os.path.exists(BG_MUSIC_PATH):
+    has_bgm = os.path.exists(BG_MUSIC_PATH)
+    if use_loop:
         cmd = [
             ffmpeg_exe, "-y",
-            "-framerate", str(fps),
-            "-i", "frame_%04d.png",
+            "-stream_loop", "-1", "-i", CAT_LOOP_VIDEO_PATH,
+            "-framerate", str(fps), "-i", "frame_%04d.png",
             "-i", audio_path,
-            "-stream_loop", "-1", "-i", BG_MUSIC_PATH,
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-            "-map", "0:v", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart",
-            "-c:a", "aac", "-b:a", "128k",
-            "-shortest",
-            output_video
         ]
+        if has_bgm:
+            cmd += ["-stream_loop", "-1", "-i", BG_MUSIC_PATH]
+            fc = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];[bg][1:v]overlay=0:0[vout];[2:a]volume=1.0[vo];[3:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        else:
+            fc = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];[bg][1:v]overlay=0:0[vout];[2:a]volume=1.0[aout]"
+        cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "[aout]"]
     else:
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-framerate", str(fps),
-            "-i", "frame_%04d.png",
-            "-i", audio_path,
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart",
-            "-c:a", "aac", "-b:a", "128k",
-            "-shortest",
-            output_video
-        ]
+        cmd = [ffmpeg_exe, "-y", "-framerate", str(fps), "-i", "frame_%04d.png", "-i", audio_path]
+        if has_bgm:
+            cmd += [
+                "-stream_loop", "-1", "-i", BG_MUSIC_PATH,
+                "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-map", "0:v", "-map", "[aout]",
+            ]
 
+    cmd += [
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "128k",
+        "-shortest",
+        output_video,
+    ]
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     for p in frame_paths:
