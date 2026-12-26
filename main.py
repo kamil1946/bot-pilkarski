@@ -733,7 +733,7 @@ def _render_studio_base_frame(
     else:
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
-    tv_x, tv_y, tv_w, tv_h = 48, 540, 452, 318
+    tv_x, tv_y, tv_w, tv_h = 44, 540, 415, 295
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -835,11 +835,11 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
 
 
 def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080, H=1920):
-    """Nakłada zdjęcie idealnie w ekran telewizora z kotka_loop.mp4 + biały baner + napisy."""
+    """Nakłada zdjęcie idealnie w ekran telewizora z kotka_loop.mp4 (z zaokrąglonymi rogami) + biały baner + napisy."""
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 
-    # Dokładne współrzędne ekranu TV w nowym kotka_loop.mp4 (skalowane do 1080x1920)
-    tv_x, tv_y, tv_w, tv_h = 48, 540, 452, 318
+    # Mniejsze wymiary, żeby prawy dolny róg nie nachodził na ucho kotki i wskaźnik
+    tv_x, tv_y, tv_w, tv_h = 44, 540, 415, 295
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -852,13 +852,20 @@ def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080
             nh = int(nw / p_ratio)
         p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
         p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
-        overlay.paste(p_crop, (tv_x, tv_y), p_crop)
 
+        # Czerwony pasek "PILNE" na dole zdjęcia
         tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
         draw_tv = ImageDraw.Draw(tv_bar)
-        draw_tv.rectangle([(0, tv_h - 46), (tv_w, tv_h)], fill=(185, 28, 28, 235))
-        draw_tv.text((14, tv_h - 38), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(22, bold=True), fill=(255, 255, 255, 255))
-        overlay.paste(tv_bar, (tv_x, tv_y), tv_bar)
+        draw_tv.rectangle([(0, tv_h - 42), (tv_w, tv_h)], fill=(185, 28, 28, 235))
+        draw_tv.text((12, tv_h - 34), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(20, bold=True), fill=(255, 255, 255, 255))
+        p_crop = Image.alpha_composite(p_crop, tv_bar)
+
+        # Maska z zaokrąglonymi rogami
+        mask = Image.new("L", (tv_w, tv_h), 0)
+        draw_mask = ImageDraw.Draw(mask)
+        draw_mask.rounded_rectangle([(0, 0), (tv_w, tv_h)], radius=18, fill=255)
+
+        overlay.paste(p_crop, (tv_x, tv_y), mask)
 
     draw = ImageDraw.Draw(overlay)
 
