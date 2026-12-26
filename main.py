@@ -733,7 +733,7 @@ def _render_studio_base_frame(
     else:
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
-    tv_x, tv_y, tv_w, tv_h = 42, 532, 468, 338
+    tv_x, tv_y, tv_w, tv_h = 54, 492, 540, 396
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -839,7 +839,7 @@ def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 
     # Dokładne współrzędne ekranu TV w nowym kotka_loop.mp4 (skalowane do 1080x1920)
-    tv_x, tv_y, tv_w, tv_h = 42, 532, 468, 338
+    tv_x, tv_y, tv_w, tv_h = 54, 492, 540, 396
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
