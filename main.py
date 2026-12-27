@@ -733,7 +733,7 @@ def _render_studio_base_frame(
     else:
         studio_bg = Image.new("RGBA", (W, H), (12, 24, 48, 255))
 
-    tv_x, tv_y, tv_w, tv_h = 44, 540, 415, 295
+    tv_x, tv_y, tv_w, tv_h = 88, 326, 904, 512
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -835,9 +835,10 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
 
 
 def _build_photo_layer(photo_img, badge_text, W=1080, H=1920):
-    """Warstwa 1 (NA SPÓD): samo zdjęcie wypełniające ekran TV bez nachodzenia na kotkę."""
+    """Warstwa 1: zdjęcie idealnie wpasowane w duży górny ekran TV (bez nachodzenia na kotkę)."""
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    tv_x, tv_y, tv_w, tv_h = 54, 492, 515, 360
+    # Dokładne współrzędne zielonego ekranu na nowej grafice (1080x1920)
+    tv_x, tv_y, tv_w, tv_h = 88, 326, 904, 512
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -851,11 +852,11 @@ def _build_photo_layer(photo_img, badge_text, W=1080, H=1920):
         p_resized = photo_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
         p_crop = p_resized.crop(((nw - tv_w) // 2, (nh - tv_h) // 2, (nw - tv_w) // 2 + tv_w, (nh - tv_h) // 2 + tv_h))
 
-        # Czerwony pasek "PILNE" na dole zdjęcia
+        # Czerwony pasek "PILNE" na dole ekranu TV
         tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
         draw_tv = ImageDraw.Draw(tv_bar)
-        draw_tv.rectangle([(0, tv_h - 46), (tv_w, tv_h)], fill=(185, 28, 28, 235))
-        draw_tv.text((14, tv_h - 38), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(22, bold=True), fill=(255, 255, 255, 255))
+        draw_tv.rectangle([(0, tv_h - 52), (tv_w, tv_h)], fill=(185, 28, 28, 235))
+        draw_tv.text((18, tv_h - 43), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(26, bold=True), fill=(255, 255, 255, 255))
         p_crop = Image.alpha_composite(p_crop, tv_bar)
 
         layer.paste(p_crop, (tv_x, tv_y), p_crop)
@@ -863,7 +864,7 @@ def _build_photo_layer(photo_img, badge_text, W=1080, H=1920):
 
 
 def _build_text_layer(ticker_title, curr_words, W=1080, H=1920):
-    """Warstwa 3 (NA WIERZCH): biały baner + synchronizowane napisy."""
+    """Warstwa 2 (NA WIERZCH): biały baner + synchronizowane napisy."""
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
@@ -1002,16 +1003,14 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
             "-framerate", str(fps), "-i", "frame_%04d.png",
             "-i", audio_path,
         ]
-        # 1) Najpierw sam ping-pong (0->koniec->0) TYLKO na wideo kotki, żeby ruszała się cały czas!
-        # 2) Potem wycinamy biały ekran TV z niższą tolerancją (0.12), żeby nie ruszyć białej sierści kotki.
+        # 1) Najpierw płynny ping-pong (0 -> koniec -> 0) i zapętlenie TYLKO na wideo kotki!
+        # 2) Potem nakładamy zdjęcie na górny ekran TV (photo_%04d.png) i napisy (frame_%04d.png).
         loop_v = (
             "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split=2[f][r];"
             "[r]reverse[rev];"
-            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0,split=2[bg_orig][bg_key];"
-            "[bg_key]crop=515:360:54:492,colorkey=0xDCE3EB:0.12:0.05[tv_hole];"
-            "[bg_orig][1:v]overlay=0:0[with_photo];"
-            "[with_photo][tv_hole]overlay=54:492[with_cat];"
-            "[with_cat][2:v]overlay=0:0[vout];"
+            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0[bg_loop];"
+            "[bg_loop][1:v]overlay=0:0[with_photo];"
+            "[with_photo][2:v]overlay=0:0[vout];"
         )
         if has_bgm:
             cmd += ["-stream_loop", "-1", "-i", BG_MUSIC_PATH]
