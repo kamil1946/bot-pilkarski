@@ -835,9 +835,9 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
 
 
 def _build_photo_layer(photo_img, badge_text, W=1080, H=1920):
-    """Warstwa 1 (NA SPÓD): samo zdjęcie wypełniające cały ekran TV."""
+    """Warstwa 1 (NA SPÓD): samo zdjęcie wypełniające ekran TV bez nachodzenia na kotkę."""
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    tv_x, tv_y, tv_w, tv_h = 54, 492, 540, 396
+    tv_x, tv_y, tv_w, tv_h = 54, 492, 515, 360
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -1002,19 +1002,16 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
             "-framerate", str(fps), "-i", "frame_%04d.png",
             "-i", audio_path,
         ]
-        # Kolejność warstw:
-        # 1) oryginalne wideo w tle
-        # 2) zdjęcie w TV (photo_%04d.png)
-        # 3) wycięty prostokąt ekranu TV z kotka_loop.mp4 z dziurą na biały ekran -> kotka i wskaźnik są NA WIERZCHU!
-        # 4) biały baner i żółte napisy (frame_%04d.png)
+        # 1) Najpierw sam ping-pong (0->koniec->0) TYLKO na wideo kotki, żeby ruszała się cały czas!
+        # 2) Potem wycinamy biały ekran TV z niższą tolerancją (0.12), żeby nie ruszyć białej sierści kotki.
         loop_v = (
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split=2[bg_orig][bg_key];"
-            "[bg_key]crop=540:396:54:492,colorkey=0xDCE3EB:0.22:0.08[tv_hole];"
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split=2[f][r];"
+            "[r]reverse[rev];"
+            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0,split=2[bg_orig][bg_key];"
+            "[bg_key]crop=515:360:54:492,colorkey=0xDCE3EB:0.12:0.05[tv_hole];"
             "[bg_orig][1:v]overlay=0:0[with_photo];"
             "[with_photo][tv_hole]overlay=54:492[with_cat];"
-            "[with_cat][2:v]overlay=0:0,split=2[f][r];"
-            "[r]reverse[rev];"
-            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0[vout];"
+            "[with_cat][2:v]overlay=0:0[vout];"
         )
         if has_bgm:
             cmd += ["-stream_loop", "-1", "-i", BG_MUSIC_PATH]
