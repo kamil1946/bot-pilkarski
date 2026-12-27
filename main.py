@@ -834,12 +834,10 @@ def _render_studio_caption_overlay(base_frame, words, is_mouth_open, W=1080, H=1
     return canvas
 
 
-def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080, H=1920):
-    """Nakłada zdjęcie idealnie w ekran telewizora z kotka_loop.mp4 (z zaokrąglonymi rogami) + biały baner + napisy."""
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-
-    # Mniejsze wymiary, żeby prawy dolny róg nie nachodził na ucho kotki i wskaźnik
-    tv_x, tv_y, tv_w, tv_h = 44, 540, 415, 295
+def _build_photo_layer(photo_img, badge_text, W=1080, H=1920):
+    """Warstwa 1 (NA SPÓD): samo zdjęcie wypełniające cały ekran TV."""
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    tv_x, tv_y, tv_w, tv_h = 54, 492, 540, 396
     if photo_img:
         photo_rgba = photo_img.convert("RGBA")
         p_ratio = photo_rgba.width / max(1, photo_rgba.height)
@@ -856,17 +854,17 @@ def _build_overlay_layer(photo_img, ticker_title, badge_text, curr_words, W=1080
         # Czerwony pasek "PILNE" na dole zdjęcia
         tv_bar = Image.new("RGBA", (tv_w, tv_h), (0, 0, 0, 0))
         draw_tv = ImageDraw.Draw(tv_bar)
-        draw_tv.rectangle([(0, tv_h - 42), (tv_w, tv_h)], fill=(185, 28, 28, 235))
-        draw_tv.text((12, tv_h - 34), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(20, bold=True), fill=(255, 255, 255, 255))
+        draw_tv.rectangle([(0, tv_h - 46), (tv_w, tv_h)], fill=(185, 28, 28, 235))
+        draw_tv.text((14, tv_h - 38), f"PILNE • {(badge_text or 'NEWS').upper()}", font=load_font_safe(22, bold=True), fill=(255, 255, 255, 255))
         p_crop = Image.alpha_composite(p_crop, tv_bar)
 
-        # Maska z zaokrąglonymi rogami
-        mask = Image.new("L", (tv_w, tv_h), 0)
-        draw_mask = ImageDraw.Draw(mask)
-        draw_mask.rounded_rectangle([(0, 0), (tv_w, tv_h)], radius=18, fill=255)
+        layer.paste(p_crop, (tv_x, tv_y), p_crop)
+    return layer
 
-        overlay.paste(p_crop, (tv_x, tv_y), mask)
 
+def _build_text_layer(ticker_title, curr_words, W=1080, H=1920):
+    """Warstwa 3 (NA WIERZCH): biały baner + synchronizowane napisy."""
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
     # Biały baner z tytułem zaraz pod wbudowanym paskiem "PILNE NEWSY • PITCH ZONE"
@@ -962,6 +960,7 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     fps = 24
     total_frames = int(round(total_dur * fps))
     frame_paths = []
+    photo_frame_paths = []
 
     for f_idx in range(total_frames):
         t_sec = f_idx / fps
@@ -979,8 +978,12 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
 
         p = f"frame_{f_idx:04d}.png"
         if use_loop:
-            ov = _build_overlay_layer(loaded_photos[photo_idx], ticker_title, badge_text, curr_words)
-            ov.save(p, "PNG")
+            ph_p = f"photo_{f_idx:04d}.png"
+            ph = _build_photo_layer(loaded_photos[photo_idx], badge_text)
+            tx = _build_text_layer(ticker_title, curr_words)
+            ph.save(ph_p, "PNG")
+            tx.save(p, "PNG")
+            photo_frame_paths.append(ph_p)
         else:
             is_talking = any(wt["start"] <= t_sec <= wt["end"] + 0.08 for wt in raw_timings)
             is_mouth_open = is_talking and ((f_idx // 3) % 2 == 1)
@@ -995,21 +998,29 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
         cmd = [
             ffmpeg_exe, "-y",
             "-i", CAT_LOOP_VIDEO_PATH,
+            "-framerate", str(fps), "-i", "photo_%04d.png",
             "-framerate", str(fps), "-i", "frame_%04d.png",
             "-i", audio_path,
         ]
-        # ping-pong: 0->koniec->0, żeby pętla nie miała widocznego cięcia
+        # Kolejność warstw:
+        # 1) oryginalne wideo w tle
+        # 2) zdjęcie w TV (photo_%04d.png)
+        # 3) wycięty prostokąt ekranu TV z kotka_loop.mp4 z dziurą na biały ekran -> kotka i wskaźnik są NA WIERZCHU!
+        # 4) biały baner i żółte napisy (frame_%04d.png)
         loop_v = (
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split[f][r];"
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,split=2[bg_orig][bg_key];"
+            "[bg_key]crop=540:396:54:492,colorkey=0xDCE3EB:0.22:0.08[tv_hole];"
+            "[bg_orig][1:v]overlay=0:0[with_photo];"
+            "[with_photo][tv_hole]overlay=54:492[with_cat];"
+            "[with_cat][2:v]overlay=0:0,split=2[f][r];"
             "[r]reverse[rev];"
-            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0[bg];"
-            "[bg][1:v]overlay=0:0[vout];"
+            "[f][rev]concat=n=2:v=1,loop=loop=-1:size=3000:start=0[vout];"
         )
         if has_bgm:
             cmd += ["-stream_loop", "-1", "-i", BG_MUSIC_PATH]
-            fc = loop_v + "[2:a]volume=1.0[vo];[3:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            fc = loop_v + "[3:a]volume=1.0[vo];[4:a]volume=0.12[bgm];[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
         else:
-            fc = loop_v + "[2:a]volume=1.0[aout]"
+            fc = loop_v + "[3:a]volume=1.0[aout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "[aout]"]
     else:
         cmd = [ffmpeg_exe, "-y", "-framerate", str(fps), "-i", "frame_%04d.png", "-i", audio_path]
@@ -1029,7 +1040,7 @@ def generate_studio_video(photo_pool_with_credits, voiceover_script, ticker_titl
     ]
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    for p in frame_paths:
+    for p in frame_paths + photo_frame_paths:
         try:
             os.remove(p)
         except Exception:
